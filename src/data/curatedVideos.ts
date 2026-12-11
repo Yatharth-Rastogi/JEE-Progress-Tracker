@@ -1,15 +1,3 @@
-// User Requested Detailed Physics Playlists (Saleem Sir & Rajwant Sir)
-export const PW_MANZIL_2025_PHYSICS_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3gYPGsrnKx-XAi3yV6rocEx';
-export const PW_MANZIL_COMEBACK_PHYSICS_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3gvV4VbbP8pza7MtoJkGu6M';
-export const PW_MANZIL_2026_PHYSICS_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3ieFuXAdtlenRNcey9Cxo6I';
-export const PW_MANZIL_PHYSICS_PLAYLIST_URL = PW_MANZIL_2026_PHYSICS_PLAYLIST_URL;
-
-export const PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3hVmPjmool3j3U78cTYxYq-';
-export const PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3hUTwPWVhqBOR0l_1o3vyCs';
-export const PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3joVGFUCCKG5BIKBSBW5ihL';
-export const PW_MANZIL_2025_MATH_PLAYLIST_URL = 'https://www.youtube.com/playlist?list=PLxyGaR3hEy3g9e9Q4rR3a6v7mZ2Lq6k8u';
-export const PW_MANZIL_2026_PLAYLIST_URL = PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL;
-
 export interface VideoPreset {
   videoId: string;
   url: string;
@@ -22,14 +10,12 @@ export interface VideoPreset {
 export interface CuratedVideo extends VideoPreset {
   id: string;
   searchQuery: string;
-  playlistUrl?: string;
-  playlistName?: string;
   alternatives?: VideoPreset[];
 }
 
 export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
   // ==========================================
-  // PHYSICS (27 Chapters - Dedicated One-Shot Video for Every Chapter)
+  // PHYSICS (28 Chapters - Dedicated One-Shot Video for Every Chapter)
   // ==========================================
   'phy-01': {
     id: 'phy-01',
@@ -39,9 +25,16 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 15m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'BASIC MATHEMATICS in One Shot All Concepts & PYQs Covered Saleem Sir JEE Main Advanced',
+  },
+  'phy-28': {
+    id: 'phy-28',
+    videoId: 'LvDEO27plw0',
+    url: 'https://www.youtube.com/live/LvDEO27plw0',
+    title: 'MANZIL Batch - Complete VECTORS in 1 Shot | Day 1',
+    channel: 'PW Manzil (JEE Wallah)',
+    badge: 'PW Manzil',
+    searchQuery: 'MANZIL Batch Complete VECTORS in 1 Shot JEE Physics',
   },
   'phy-02': {
     id: 'phy-02',
@@ -51,8 +44,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Rajwant Sir)',
     durationEstimate: '4h 40m',
     badge: 'PW Manzil (Rajwant Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'UNITS & MEASUREMENTS in One Shot All Concepts & PYQs Covered Class 11 Physics Rajwant Sir',
   },
   'phy-03': {
@@ -63,8 +54,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '7h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'MOTION IN A STRAIGHT LINE in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-04': {
@@ -75,8 +64,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 45m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'MOTION IN A PLANE in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-05': {
@@ -87,8 +74,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '8h 45m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'LAWS OF MOTION in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-06': {
@@ -99,8 +84,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '4h 10m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'CIRCULAR MOTION in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-07': {
@@ -111,8 +94,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'WORK, ENERGY & POWER in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-08': {
@@ -123,8 +104,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '7h 20m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'CENTRE OF MASS in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-09': {
@@ -135,8 +114,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '9h 40m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'ROTATIONAL MOTION in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-10': {
@@ -147,8 +124,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Rajwant Sir)',
     durationEstimate: '5h 15m',
     badge: 'PW Manzil (Rajwant Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'GRAVITATION in One Shot All Concepts & PYQs Covered Rajwant Sir',
   },
   'phy-11': {
@@ -159,8 +134,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '8h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'MECHANICAL PROPERTIES OF SOLID & FLUID in One Shot Saleem Sir',
   },
   'phy-12': {
@@ -171,8 +144,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Rajwant Sir)',
     durationEstimate: '6h 15m',
     badge: 'PW Manzil (Rajwant Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'THERMAL PROPERTIES OF MATTER in One Shot All Concepts & PYQs Covered Rajwant Sir',
   },
   'phy-13': {
@@ -183,8 +154,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '7h 45m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'KTG & THERMODYNAMICS in one Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-14': {
@@ -195,8 +164,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 40m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'OSCILLATIONS in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-15': {
@@ -207,8 +174,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Rajwant Sir)',
     durationEstimate: '7h 20m',
     badge: 'PW Manzil (Rajwant Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'Waves Full Chapter in ONE SHOT Chapter 14 Class 11 Physics Rajwant Sir',
   },
   'phy-16': {
@@ -219,8 +184,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '9h 15m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'ELECTRIC CHARGES AND FIELDS in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-17': {
@@ -231,8 +194,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2026_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2026 Physics Playlist',
     searchQuery: 'ELECTRIC POTENTIAL DIPOLE CONDUCTOR in One Shot Saleem Sir',
   },
   'phy-18': {
@@ -243,8 +204,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'CAPACITOR in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-19': {
@@ -255,8 +214,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '8h 50m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'CURRENT ELECTRICITY in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-20': {
@@ -267,8 +224,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '9h 20m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'MAGNETISM in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-21': {
@@ -279,8 +234,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '8h 40m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'ELECTROMAGNETIC INDUCTION in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-22': {
@@ -291,8 +244,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '5h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'ALTERNATING CURRENT in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-23': {
@@ -303,8 +254,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Rajwant Sir)',
     durationEstimate: '3h 10m',
     badge: 'PW Manzil (Rajwant Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'ELECTROMAGNETIC WAVES in One Shot All Concepts & PYQs Covered Rajwant Sir',
   },
   'phy-24': {
@@ -315,8 +264,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '10h 15m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'RAY OPTICS in 1 Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-25': {
@@ -327,8 +274,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '6h 45m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'WAVE OPTICS in 1 Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-26': {
@@ -339,8 +284,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Saleem Sir)',
     durationEstimate: '9h 30m',
     badge: 'PW Manzil (Saleem Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'MODERN PHYSICS in One Shot All Concepts & PYQs Covered Saleem Sir',
   },
   'phy-27': {
@@ -351,8 +294,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (Rajwant Sir)',
     durationEstimate: '5h 20m',
     badge: 'PW Manzil (Rajwant Sir)',
-    playlistUrl: PW_MANZIL_2025_PHYSICS_PLAYLIST_URL,
-    playlistName: 'PW Manzil 2025 Physics Playlist',
     searchQuery: 'SEMICONDUCTOR in One Shot All Concepts & PYQs Covered Rajwant Sir',
   },
 
@@ -367,8 +308,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '8h 00m',
     badge: 'PW Manzil 2026',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Mole Concept Some Basic Concepts in Chemistry One Shot JEE Main',
   },
   'chem-02': {
@@ -379,8 +318,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '7h 54m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Structure of Atom Atomic Structure Quantum Numbers One Shot JEE Main',
   },
   'chem-03': {
@@ -391,8 +328,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '8h 33m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Thermodynamics and Thermochemistry One Shot JEE Main',
   },
   'chem-04': {
@@ -403,8 +338,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 10m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Chemical Equilibrium Le Chatelier Equilibrium Constant One Shot JEE Main',
   },
   'chem-05': {
@@ -415,8 +348,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Ionic Equilibrium pH Buffer Solutions Hydrolysis Ksp One Shot JEE Main',
   },
   'chem-06': {
@@ -427,8 +358,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 31m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Redox Reactions Oxidation Number Balancing One Shot JEE Main',
   },
   'chem-07': {
@@ -439,8 +368,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '7h 52m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Electrochemistry Galvanic Cells Nernst Equation Conductance One Shot JEE Main',
   },
   'chem-08': {
@@ -451,8 +378,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '5h 32m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Chemical Kinetics Rate Law Order of Reaction One Shot JEE Main',
   },
   'chem-09': {
@@ -463,8 +388,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '7h 27m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_PHYSICAL_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Physical Chemistry Playlist',
     searchQuery: 'Solutions and Colligative Properties Raoults Law One Shot JEE Main',
   },
 
@@ -479,8 +402,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil 2026 (JEE Wallah)',
     durationEstimate: '6h 57m',
     badge: 'PW Manzil 2026',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
     searchQuery: 'Periodic Table Periodicity Classification of Elements One Shot JEE Main',
   },
   'chem-11': {
@@ -491,8 +412,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '9h 29m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
     searchQuery: 'Chemical Bonding and Molecular Structure VSEPR Hybridization One Shot JEE Main',
   },
   'chem-12': {
@@ -502,9 +421,7 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     title: 'COORDINATION COMPOUNDS in One Shot: All Concepts & PYQs Covered | JEE Main & Advanced',
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '7h 47m',
-    badge: 'PW Manzil (Part 1)',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
+    badge: 'PW Manzil',
     searchQuery: 'Coordination Compounds CFT VBT Isomerism IUPAC One Shot JEE Main',
   },
   'chem-13': {
@@ -515,8 +432,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '5h 25m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
     searchQuery: 'p Block Elements Groups 13 to 18 One Shot JEE Main',
   },
   'chem-14': {
@@ -527,8 +442,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 20m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
     searchQuery: 'd and f block elements Transition Metals Lanthanoids One Shot JEE Main',
   },
   'chem-15': {
@@ -539,21 +452,7 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 32m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
     searchQuery: 'Salt Analysis Qualitative Analysis Practical Chemistry One Shot JEE Main',
-  },
-  'chem-16': {
-    id: 'chem-16',
-    videoId: '78AbMcGOdYo',
-    url: 'https://www.youtube.com/watch?v=78AbMcGOdYo',
-    title: 'COORDINATION COMPOUNDS in One Shot: All Concepts & PYQs Covered | JEE Main & Advanced',
-    channel: 'PW Manzil (JEE Wallah)',
-    durationEstimate: '7h 30m',
-    badge: 'PW Manzil (Part 2)',
-    playlistUrl: PW_MANZIL_2026_INORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Inorganic Chemistry Playlist',
-    searchQuery: 'Coordination Compounds Part 2 Advanced CFT Isomerism One Shot JEE Main',
   },
 
   // ==========================================
@@ -567,8 +466,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil 2025 (JEE Wallah)',
     durationEstimate: '5h 18m',
     badge: 'PW Manzil 2025',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'IUPAC Nomenclature Organic Chemistry One Shot JEE Main',
   },
   'chem-18': {
@@ -579,8 +476,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil 2025 (JEE Wallah)',
     durationEstimate: '8h 01m',
     badge: 'PW Manzil 2025',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'General Organic Chemistry GOC Inductive Resonance Hyperconjugation One Shot JEE Main',
   },
   'chem-19': {
@@ -591,8 +486,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '7h 31m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Isomerism Optical Geometrical Structural Stereoisomerism One Shot JEE Main',
   },
   'chem-20': {
@@ -603,8 +496,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 43m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Hydrocarbons Alkanes Alkenes Alkynes Arenes One Shot JEE Main',
   },
   'chem-21': {
@@ -615,8 +506,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '5h 17m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Haloalkanes and Haloarenes Alkyl Halides SN1 SN2 Mechanisms One Shot JEE Main',
   },
   'chem-22': {
@@ -627,8 +516,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '5h 36m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Alcohols Phenols Ethers One Shot JEE Main',
   },
   'chem-23': {
@@ -639,8 +526,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '6h 50m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Aldehydes Ketones Carboxylic Acids Carbonyl Compounds One Shot JEE Main',
   },
   'chem-24': {
@@ -651,8 +536,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '3h 40m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Amines Diazonium Salts Nitrogen Organic Compounds One Shot JEE Main',
   },
   'chem-25': {
@@ -663,8 +546,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil (JEE Wallah)',
     durationEstimate: '2h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_ORGANIC_CHEM_PLAYLIST_URL,
-    playlistName: 'PW Manzil Organic Chemistry Playlist',
     searchQuery: 'Biomolecules Carbohydrates Amino Acids Nucleic Acids Vitamins One Shot JEE Main',
   },
 
@@ -679,8 +560,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'Manzil 2025 BASIC MATHS in One Shot All Concepts & PYQs Covered',
   },
   'math-02': {
@@ -691,8 +570,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '3h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'SETS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-03': {
@@ -703,8 +580,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 30m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'RELATIONS & FUNCTIONS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-04': {
@@ -715,8 +590,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 10m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'COMPLEX NUMBERS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-05': {
@@ -727,8 +600,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'Manzil 2025 QUADRATIC EQUATIONS in One Shot All Concepts & PYQs Covered',
   },
   'math-06': {
@@ -739,8 +610,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 00m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'Manzil 2025 MATRICES in One Shot All Concepts & PYQs Covered',
   },
   'math-07': {
@@ -751,8 +620,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 30m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'Manzil 2025 DETERMINANTS in One Shot All Concepts & PYQs Covered',
   },
   'math-08': {
@@ -763,8 +630,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'PERMUTATIONS & COMBINATIONS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-09': {
@@ -775,8 +640,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 50m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'BINOMIAL THEOREM in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-10': {
@@ -787,8 +650,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'SEQUENCE & SERIES in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-11': {
@@ -799,8 +660,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 00m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'TRIGONOMETRY in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-12': {
@@ -811,8 +670,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '4h 50m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'INVERSE TRIGONOMETRIC FUNCTIONS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-13': {
@@ -823,8 +680,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 30m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'STRAIGHT LINES in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-14': {
@@ -835,8 +690,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'CIRCLES in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-15': {
@@ -847,8 +700,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'PARABOLA in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-16': {
@@ -859,8 +710,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'ELLIPSE in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-17': {
@@ -871,8 +720,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '4h 50m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'HYPERBOLA in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-18': {
@@ -883,8 +730,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '7h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'LIMIT CONTINUITY DIFFERENTIABILITY in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-19': {
@@ -895,8 +740,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '4h 30m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'METHOD OF DIFFERENTIATION in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-20': {
@@ -907,8 +750,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '7h 30m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'APPLICATION OF DERIVATIVES in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-21': {
@@ -919,8 +760,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '7h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'INDEFINITE INTEGRATION in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-22': {
@@ -931,8 +770,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '8h 00m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'DEFINITE INTEGRATION in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-23': {
@@ -943,8 +780,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '4h 15m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'AREA UNDER CURVE in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-24': {
@@ -955,8 +790,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '5h 45m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'DIFFERENTIAL EQUATIONS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-25': {
@@ -967,8 +800,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 20m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'VECTORS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-26': {
@@ -979,8 +810,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '6h 40m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'THREE-DIMENSIONAL GEOMETRY in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-27': {
@@ -991,8 +820,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '3h 30m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'STATISTICS in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
   'math-28': {
@@ -1003,8 +830,6 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     channel: 'PW Manzil',
     durationEstimate: '7h 10m',
     badge: 'PW Manzil',
-    playlistUrl: PW_MANZIL_2025_MATH_PLAYLIST_URL,
-    playlistName: 'PW Manzil Mathematics Playlist',
     searchQuery: 'PROBABILITY in One Shot All Concepts & PYQs Covered JEE Main & Advanced',
   },
 };
@@ -1043,7 +868,7 @@ export function getCuratedVideo(chapterId: string): CuratedVideo {
 export function extractYouTubeVideoId(url: string): string | null {
   if (!url) return null;
   const trimmed = url.trim();
-  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|shorts\/|live\/|watch\?v=|&v=)([^#&?]*).*/;
   const match = trimmed.match(regExp);
   if (match && match[2] && match[2].length === 11) {
     return match[2];
@@ -1058,7 +883,7 @@ export const PHYSICS_CHAPTER_IDS = new Set([
   'phy-01', 'phy-02', 'phy-03', 'phy-04', 'phy-05', 'phy-06', 'phy-07', 'phy-08',
   'phy-09', 'phy-10', 'phy-11', 'phy-12', 'phy-13', 'phy-14', 'phy-15', 'phy-16',
   'phy-17', 'phy-18', 'phy-19', 'phy-20', 'phy-21', 'phy-22', 'phy-23', 'phy-24',
-  'phy-25', 'phy-26', 'phy-27',
+  'phy-25', 'phy-26', 'phy-27', 'phy-28',
 ]);
 
 export const PHYSICAL_CHEMISTRY_CHAPTER_IDS = new Set([
@@ -1080,7 +905,6 @@ export const INORGANIC_CHEMISTRY_CHAPTER_IDS = new Set([
   'chem-13',
   'chem-14',
   'chem-15',
-  'chem-16',
 ]);
 
 export const ORGANIC_CHEMISTRY_CHAPTER_IDS = new Set([
@@ -1104,6 +928,7 @@ export const MATH_CHAPTER_IDS = new Set([
 
 export const PW_MANZIL_PHYSICS_VIDEO_IDS = new Set([
   '2i0p2tidN88', // Basic Mathematics (Saleem Sir)
+  'LvDEO27plw0', // Vectors (MANZIL Batch)
   'GLEZZdGwuXU', // Electric Charges and Fields (Saleem Sir)
   'v-kDOGM3214', // Motion in a Straight Line (Saleem Sir)
   'sGb3VLDvNRU', // Electric Potential, Dipole & Conductor (Saleem Sir)
@@ -1150,7 +975,6 @@ export const PW_MANZIL_2026_INORGANIC_VIDEO_IDS = new Set([
   'b0k5LOk_uPk', // p-Block
   'SjILQ6cX_Vo', // d- & f-Block
   '5myJzBeN514', // Coordination Compounds
-  '78AbMcGOdYo', // Coordination Compounds (Alternative)
   '8rRnn4ECwXI', // Salt Analysis
 ]);
 

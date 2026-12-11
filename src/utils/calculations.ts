@@ -131,7 +131,8 @@ export function extractYouTubeVideoId(url: string): string | null {
   // https://youtu.be/dQw4w9WgXcQ
   // https://www.youtube.com/embed/dQw4w9WgXcQ
   // https://www.youtube.com/shorts/dQw4w9WgXcQ
-  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|shorts\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+  // https://www.youtube.com/live/dQw4w9WgXcQ
+  const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|shorts\/|live\/|watch\?v=|\&v=)([^#\&\?]*).*/;
   const match = trimmed.match(regExp);
 
   if (match && match[2].length === 11) {
