@@ -1,24 +1,101 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { 
-  getAuth, 
-  GoogleAuthProvider, 
-  signInWithPopup, 
-  signOut, 
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
   onAuthStateChanged,
-  User 
+  User,
 } from 'firebase/auth';
-import { 
-  getFirestore, 
+import {
+  getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   setLogLevel,
   enableNetwork,
-  doc, 
-  getDoc, 
-  setDoc
+  doc,
+  getDoc,
+  getDocFromServer,
+  setDoc,
+  deleteDoc,
+  serverTimestamp,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { AppState } from '../types/jee';
-import { safeJsonStringify } from './calculations';
+import { safeJsonStringify, getUtf8ByteSize } from './calculations';
+import { AgentApiConfig, buildAgentStatusSnapshot, generateAgentApiToken } from './agentFeed';
+
+export const FIRESTORE_DOC_BYTE_LIMIT = 1048576; // 1 MiB
+export const FIRESTORE_SAFE_BYTE_THRESHOLD = 950000; // ~950 KB safety cap
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+/**
+ * Estimates serialized UTF-8 byte size of the Firestore progress payload
+ */
+export function estimateStatePayloadBytes(state: AppState): number {
+  const serialized = safeJsonStringify({
+    chapters: state.chapters || [],
+    practiceSessions: state.practiceSessions || [],
+    mockTests: state.mockTests || [],
+    errorLogs: state.errorLogs || [],
+    targetExamYear: state.targetExamYear || 2026,
+    dailyGoalQuestions: state.dailyGoalQuestions || 40,
+    activeChapterIdForStudyRoom: state.activeChapterIdForStudyRoom || 'phy-02',
+  });
+  return getUtf8ByteSize(serialized);
+}
 
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
@@ -33,7 +110,7 @@ googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
-// Initialize Firestore with configured databaseId and auto-detect long polling for reliable web/iframe connections
+// Initialize Firestore with configured databaseId + persistent offline local cache
 const firestoreDbId =
   firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
     ? firebaseConfig.firestoreDatabaseId
@@ -44,12 +121,23 @@ export const db = (() => {
     return initializeFirestore(
       app,
       {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
         experimentalAutoDetectLongPolling: true,
       },
       firestoreDbId
     );
   } catch (_err) {
-    return firestoreDbId ? getFirestore(app, firestoreDbId) : getFirestore(app);
+    try {
+      return initializeFirestore(
+        app,
+        { experimentalAutoDetectLongPolling: true },
+        firestoreDbId
+      );
+    } catch (_innerErr) {
+      return firestoreDbId ? getFirestore(app, firestoreDbId) : getFirestore(app);
+    }
   }
 })();
 
@@ -62,11 +150,24 @@ if (typeof window !== 'undefined') {
   });
 }
 
+let bootConnectionChecked = false;
+
 /**
- * Validates connection to Firestore at boot time safely without triggering unauthenticated timeouts
+ * Validates connection to Firestore at boot time safely
  */
 export async function validateFirestoreConnection(): Promise<boolean> {
-  return !!db;
+  if (!db) return false;
+  if (!bootConnectionChecked) {
+    bootConnectionChecked = true;
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('the client is offline')) {
+        console.error('Please check your Firebase configuration.');
+      }
+    }
+  }
+  return true;
 }
 
 /**
@@ -98,7 +199,6 @@ export async function signInWithGoogle(): Promise<User | null> {
 
     return user;
   } catch (err: any) {
-    // Gracefully handle user-initiated cancellations without error logging
     if (
       err?.code === 'auth/popup-closed-by-user' ||
       err?.code === 'auth/cancelled-popup-request' ||
@@ -121,13 +221,16 @@ export async function signOutUser(): Promise<void> {
 /**
  * Save user JEE state to Cloud Firestore
  */
-export async function saveProgressToCloud(user: User, state: AppState): Promise<string> {
+export async function saveProgressToCloud(
+  user: User,
+  state: AppState
+): Promise<{ syncedAt: string; queuedOffline: boolean }> {
   if (!user || !user.uid) throw new Error('User must be signed in to save progress to cloud.');
 
+  const path = `users/${user.uid}/progress/state`;
   const progressRef = doc(db, 'users', user.uid, 'progress', 'state');
   const now = new Date().toISOString();
 
-  // Convert rich state cleanly to avoid document size limit and circular issues
   const payload = {
     uid: user.uid,
     chapters: safeJsonStringify(state.chapters),
@@ -136,22 +239,34 @@ export async function saveProgressToCloud(user: User, state: AppState): Promise<
     errorLogs: safeJsonStringify(state.errorLogs || []),
     targetExamYear: state.targetExamYear || 2026,
     dailyGoalQuestions: state.dailyGoalQuestions || 40,
-    activeChapterIdForStudyRoom: state.activeChapterIdForStudyRoom || 'phy-01',
+    activeChapterIdForStudyRoom: state.activeChapterIdForStudyRoom || 'phy-02',
     lastSyncedAt: now,
   };
+
+  const payloadBytes =
+    getUtf8ByteSize(payload.chapters) +
+    getUtf8ByteSize(payload.practiceSessions) +
+    getUtf8ByteSize(payload.mockTests) +
+    getUtf8ByteSize(payload.errorLogs) +
+    256;
+
+  if (payloadBytes >= FIRESTORE_DOC_BYTE_LIMIT) {
+    throw new Error('Cloud sync limit (1 MB) reached. Export a JSON backup and trim old notes/logs.');
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { syncedAt: now, queuedOffline: true };
+  }
 
   try {
     await setDoc(progressRef, payload, { merge: true });
 
-    // Update profile lastSyncedAt
     try {
       const userRef = doc(db, 'users', user.uid);
       await setDoc(userRef, { lastSyncedAt: now }, { merge: true });
-    } catch (_) {
-      // Ignore profile update failure if rules allow
-    }
+    } catch (_) {}
 
-    return now;
+    return { syncedAt: now, queuedOffline: false };
   } catch (err: any) {
     const isOffline =
       err?.code === 'unavailable' ||
@@ -159,8 +274,10 @@ export async function saveProgressToCloud(user: User, state: AppState): Promise<
       err?.message?.includes('Could not reach Cloud');
 
     if (isOffline) {
-      console.info('Client is currently offline; write queued locally in Firestore cache and will sync automatically once online.');
-      return now;
+      return { syncedAt: now, queuedOffline: true };
+    }
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, path);
     }
     throw err;
   }
@@ -171,17 +288,17 @@ export async function saveProgressToCloud(user: User, state: AppState): Promise<
  */
 export async function loadProgressFromCloud(user: User, retries = 1): Promise<AppState | null> {
   if (!user || !user.uid) return null;
+  const path = `users/${user.uid}/progress/state`;
 
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const progressRef = doc(db, 'users', user.uid, 'progress', 'state');
-      
-      // 5-second race safeguard so UI doesn't stall if network is slow or offline
+
       const snap = await Promise.race([
         getDoc(progressRef),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('unavailable: timeout reaching cloud backend')), 5000)
-        )
+        ),
       ]);
 
       if (!snap.exists()) {
@@ -203,9 +320,13 @@ export async function loadProgressFromCloud(user: User, retries = 1): Promise<Ap
         errorLogs: parsedErrors,
         targetExamYear: data.targetExamYear || 2026,
         dailyGoalQuestions: data.dailyGoalQuestions || 40,
-        activeChapterIdForStudyRoom: data.activeChapterIdForStudyRoom || 'phy-01',
+        activeChapterIdForStudyRoom: data.activeChapterIdForStudyRoom || 'phy-02',
       };
     } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+
       const isOfflineOrUnavailable =
         err?.code === 'unavailable' ||
         err?.message?.includes('offline') ||
@@ -213,13 +334,11 @@ export async function loadProgressFromCloud(user: User, retries = 1): Promise<Ap
         err?.message?.includes('network');
 
       if (isOfflineOrUnavailable && attempt < retries) {
-        // Wait 1 second before retrying to allow WebChannel connection to complete
         await new Promise((res) => setTimeout(res, 1000));
         continue;
       }
 
       if (isOfflineOrUnavailable) {
-        console.info('Cloud Firestore is operating in offline mode; using cached local progress.');
         return null;
       }
 
@@ -229,6 +348,147 @@ export async function loadProgressFromCloud(user: User, retries = 1): Promise<Ap
   }
 
   return null;
+}
+
+/**
+ * Load signed-in user's private AI Agent API configuration
+ */
+export async function loadAgentApiConfig(user: User): Promise<AgentApiConfig | null> {
+  if (!user || !user.uid) return null;
+  const path = `users/${user.uid}/agentConfig/settings`;
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid, 'agentConfig', 'settings'));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      token: String(data.token),
+      enabled: Boolean(data.enabled),
+      includeNotes: Boolean(data.includeNotes),
+      includeErrorLogs: Boolean(data.includeErrorLogs),
+      createdAt: String(data.createdAt || new Date().toISOString()),
+      lastPublishedAt: data.lastPublishedAt ? String(data.lastPublishedAt) : undefined,
+    };
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+    if (err?.code === 'unavailable' || err?.message?.includes('offline')) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Publish or refresh the user's pre-computed Agent status snapshot feed in Firestore
+ */
+export async function publishAgentFeed(
+  user: User,
+  config: AgentApiConfig,
+  state: AppState
+): Promise<string> {
+  if (!user || !user.uid) throw new Error('Sign in required to publish Agent API feed.');
+  const now = new Date().toISOString();
+  const payloadJson = buildAgentStatusSnapshot(state, {
+    includeNotes: config.includeNotes,
+    includeErrorLogs: config.includeErrorLogs,
+  });
+
+  const feedPath = `agentFeeds/${config.token}`;
+  try {
+    await setDoc(doc(db, 'agentFeeds', config.token), {
+      ownerUid: user.uid,
+      enabled: config.enabled,
+      schemaVersion: '1.0',
+      payloadJson,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, feedPath);
+    }
+    throw err;
+  }
+
+  const configPath = `users/${user.uid}/agentConfig/settings`;
+  try {
+    await setDoc(doc(db, 'users', user.uid, 'agentConfig', 'settings'), {
+      uid: user.uid,
+      token: config.token,
+      enabled: config.enabled,
+      includeNotes: config.includeNotes,
+      includeErrorLogs: config.includeErrorLogs,
+      createdAt: config.createdAt,
+      lastPublishedAt: now,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, configPath);
+    }
+    throw err;
+  }
+
+  return now;
+}
+
+/**
+ * Generate or rotate the user's Agent API token, deleting the prior feed document
+ */
+export async function createOrRotateAgentApiToken(
+  user: User,
+  previousToken: string | null,
+  prefs: { enabled: boolean; includeNotes: boolean; includeErrorLogs: boolean },
+  state: AppState
+): Promise<AgentApiConfig> {
+  if (!user || !user.uid) throw new Error('Sign in required to generate an Agent API key.');
+
+  if (previousToken) {
+    try {
+      await deleteDoc(doc(db, 'agentFeeds', previousToken));
+    } catch (_) {
+      // Ignore if previous token feed already deleted
+    }
+  }
+
+  const now = new Date().toISOString();
+  const nextConfig: AgentApiConfig = {
+    token: generateAgentApiToken(),
+    enabled: prefs.enabled,
+    includeNotes: prefs.includeNotes,
+    includeErrorLogs: prefs.includeErrorLogs,
+    createdAt: now,
+    lastPublishedAt: now,
+  };
+
+  await publishAgentFeed(user, nextConfig, state);
+  return nextConfig;
+}
+
+/**
+ * Permanently revoke and delete the user's Agent API key and feed
+ */
+export async function revokeAgentApiToken(user: User, token: string): Promise<void> {
+  if (!user || !user.uid) return;
+  try {
+    if (token) {
+      await deleteDoc(doc(db, 'agentFeeds', token));
+    }
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.DELETE, `agentFeeds/${token}`);
+    }
+  }
+
+  const configPath = `users/${user.uid}/agentConfig/settings`;
+  try {
+    await deleteDoc(doc(db, 'users', user.uid, 'agentConfig', 'settings'));
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.DELETE, configPath);
+    }
+    throw err;
+  }
 }
 
 /**

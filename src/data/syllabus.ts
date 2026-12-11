@@ -2079,7 +2079,7 @@ export function getSampleDemonstrationData(): AppState {
     c2.videoDuration = 7200;
   }
 
-  const c3 = findChapter('phy-06'); // Rotational Motion - Weak example
+  const c3 = findChapter('phy-09'); // Rotational Motion - Weak example
   if (c3) {
     c3.theoryStatus = 'In Progress';
     c3.theoryPercent = 65;
@@ -2094,6 +2094,23 @@ export function getSampleDemonstrationData(): AppState {
     c3.revision1 = false;
     c3.revision2 = false;
     c3.revision3 = false;
+  }
+
+  const c_kin = findChapter('phy-04'); // Motion in a Plane (2D & Projectile Motion)
+  if (c_kin) {
+    c_kin.theoryStatus = 'Completed';
+    c_kin.theoryPercent = 100;
+    c_kin.basicAttempted = 20;
+    c_kin.basicCorrect = 18;
+    c_kin.pyqAttempted = 25;
+    c_kin.pyqCorrect = 21;
+    c_kin.genuineSolves = 19;
+    c_kin.guessAttempts = 4;
+    c_kin.guessCorrect = 2;
+    c_kin.guessWrong = 2;
+    c_kin.revision1 = true;
+    c_kin.revision2 = false;
+    c_kin.revision3 = false;
   }
 
   const c4 = findChapter('chem-01'); // Mole concept
@@ -2164,7 +2181,7 @@ export function getSampleDemonstrationData(): AppState {
     c_iupac.revision3 = false;
   }
 
-  const c7 = findChapter('math-04'); // Matrices & Determinants
+  const c7 = findChapter('math-06'); // Matrices
   if (c7) {
     c7.theoryStatus = 'Completed';
     c7.theoryPercent = 100;
@@ -2181,7 +2198,7 @@ export function getSampleDemonstrationData(): AppState {
     c7.revision3 = false;
   }
 
-  const c8 = findChapter('math-18'); // Vectors
+  const c8 = findChapter('math-25'); // Vector Algebra
   if (c8) {
     c8.theoryStatus = 'Completed';
     c8.theoryPercent = 100;
@@ -2198,7 +2215,7 @@ export function getSampleDemonstrationData(): AppState {
     c8.revision3 = false;
   }
 
-  const c9 = findChapter('math-17'); // Conic Sections - Weak
+  const c9 = findChapter('math-17'); // Hyperbola - Weak
   if (c9) {
     c9.theoryStatus = 'In Progress';
     c9.theoryPercent = 40;
@@ -2218,8 +2235,8 @@ export function getSampleDemonstrationData(): AppState {
   const practiceSessions: PracticeSession[] = [
     {
       id: 'prac-01',
-      chapterId: 'phy-02',
-      chapterName: 'Kinematics (1D & 2D Motion, Projectile, Relative Motion)',
+      chapterId: 'phy-04',
+      chapterName: 'Motion in a Plane (2D & Projectile Motion)',
       subject: 'Physics',
       date: '2026-09-22',
       type: 'PYQ Practice',
@@ -2250,14 +2267,14 @@ export function getSampleDemonstrationData(): AppState {
       guessCorrect: 2,
       guessWrong: 2,
       score: 100,
-      accuracy: 86.6,
+      accuracy: 87,
       notes: 'MOT bond order tricks worked well. Need revision in dipole moment vector directions.',
       createdAt: '2026-09-23T18:00:00.000Z',
     },
     {
       id: 'prac-03',
-      chapterId: 'math-04',
-      chapterName: 'Matrices and Determinants',
+      chapterId: 'math-06',
+      chapterName: 'Matrices',
       subject: 'Mathematics',
       date: '2026-09-24',
       type: 'PYQ Practice',
@@ -2275,7 +2292,7 @@ export function getSampleDemonstrationData(): AppState {
     },
     {
       id: 'prac-04',
-      chapterId: 'chem-16',
+      chapterId: 'chem-17',
       chapterName: 'IUPAC Nomenclature & Basics of Organic Chemistry',
       subject: 'Chemistry',
       date: '2026-09-25',
@@ -2338,8 +2355,8 @@ export function getSampleDemonstrationData(): AppState {
   const errorLogs: ErrorLogEntry[] = [
     {
       id: 'err-01',
-      chapterId: 'phy-06',
-      chapterName: 'Rotational Motion (Moment of Inertia, Torque, Rolling)',
+      chapterId: 'phy-09',
+      chapterName: 'Rotational Motion (Torque, Angular Momentum & Rolling)',
       subject: 'Physics',
       questionSource: 'JEE Main 2024 Jan 27 Shift 1',
       questionText: 'A solid cylinder rolls without slipping down an inclined plane of inclination theta. Calculate acceleration of its center of mass.',
@@ -2365,7 +2382,7 @@ export function getSampleDemonstrationData(): AppState {
     {
       id: 'err-03',
       chapterId: 'math-17',
-      chapterName: 'Conic Sections (Parabola, Ellipse, Hyperbola)',
+      chapterName: 'Hyperbola',
       subject: 'Mathematics',
       questionSource: 'JEE Main 2023 April Shift 2',
       questionText: 'Find locus of point of intersection of perpendicular tangents to hyperbola x^2/a^2 - y^2/b^2 = 1.',
@@ -2449,6 +2466,7 @@ export function mergeLoadedChaptersWithMaster(loadedChapters: Chapter[]): Chapte
         videoTitle: match.videoTitle || masterCh.videoTitle,
         bookmarks: Array.isArray(match.bookmarks) ? match.bookmarks : (masterCh.bookmarks || []),
         theoryNotes: typeof match.theoryNotes === 'string' ? match.theoryNotes : (masterCh.theoryNotes || ''),
+        lastUpdated: match.lastUpdated || masterCh.lastUpdated,
         // Crucial: ALWAYS enforce masterCh identifiers so React keys are 100% unique
         id: masterCh.id,
         subject: masterCh.subject,

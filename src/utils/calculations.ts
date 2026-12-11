@@ -192,3 +192,123 @@ export function safeJsonStringify(obj: any, indent?: number): string {
     indent
   );
 }
+
+/**
+ * Returns local YYYY-MM-DD date string
+ */
+export function getTodayLocalDateString(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Computes questions attempted today and active consecutive practice streak (in days)
+ */
+export function getPracticeGoalStats(
+  practiceSessions: { date: string; attempted: number }[]
+): { attemptedToday: number; streakDays: number } {
+  if (!Array.isArray(practiceSessions) || practiceSessions.length === 0) {
+    return { attemptedToday: 0, streakDays: 0 };
+  }
+
+  const todayStr = getTodayLocalDateString();
+  const byDate = new Map<string, number>();
+
+  for (const s of practiceSessions) {
+    if (!s.date) continue;
+    byDate.set(s.date, (byDate.get(s.date) || 0) + (s.attempted || 0));
+  }
+
+  const attemptedToday = byDate.get(todayStr) || 0;
+
+  // Count consecutive days with at least 1 question starting from today (or yesterday if today hasn't started yet)
+  let streakDays = 0;
+  const cursor = new Date();
+  if (!byDate.has(todayStr)) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  while (byDate.has(getTodayLocalDateString(cursor))) {
+    streakDays++;
+    cursor.setDate(cursor.getDate() - 1);
+    if (streakDays > 3650) break;
+  }
+
+  return { attemptedToday, streakDays };
+}
+
+/**
+ * Calculates days remaining until JEE Main Session 1 (Jan 22) and Session 2 (Apr 2) for targetExamYear
+ */
+export function getJeeExamCountdown(targetExamYear: number): {
+  daysLeft: number;
+  sessionLabel: string;
+  targetDateLabel: string;
+  isPast: boolean;
+} {
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const year = targetExamYear || 2026;
+
+  const session1 = new Date(year, 0, 22); // Jan 22
+  const session2 = new Date(year, 3, 2);  // Apr 2
+
+  const msPerDay = 1000 * 60 * 60 * 24;
+
+  if (todayStart <= session1) {
+    return {
+      daysLeft: Math.ceil((session1.getTime() - todayStart.getTime()) / msPerDay),
+      sessionLabel: `JEE Main ${year} · Session 1`,
+      targetDateLabel: `Jan 22, ${year}`,
+      isPast: false,
+    };
+  }
+
+  if (todayStart <= session2) {
+    return {
+      daysLeft: Math.ceil((session2.getTime() - todayStart.getTime()) / msPerDay),
+      sessionLabel: `JEE Main ${year} · Session 2`,
+      targetDateLabel: `Apr 2, ${year}`,
+      isPast: false,
+    };
+  }
+
+  return {
+    daysLeft: 0,
+    sessionLabel: `JEE ${year} Window Completed`,
+    targetDateLabel: `Apr ${year}`,
+    isPast: true,
+  };
+}
+
+/**
+ * Canonical sort key for chapters: Physics (1) -> Chemistry (2) -> Mathematics (3), then numeric suffix
+ */
+export function compareChaptersCanonical(a: Pick<Chapter, 'id' | 'subject'>, b: Pick<Chapter, 'id' | 'subject'>): number {
+  const subjectRank: Record<string, number> = {
+    Physics: 1,
+    Chemistry: 2,
+    Mathematics: 3,
+  };
+  const rankDiff = (subjectRank[a.subject] || 99) - (subjectRank[b.subject] || 99);
+  if (rankDiff !== 0) return rankDiff;
+
+  const numA = parseInt(a.id.split('-')[1] || '0', 10);
+  const numB = parseInt(b.id.split('-')[1] || '0', 10);
+  if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
+    return numA - numB;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+/**
+ * Returns UTF-8 byte length of a string
+ */
+export function getUtf8ByteSize(str: string): number {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(str).length;
+  }
+  return str.length;
+}
+

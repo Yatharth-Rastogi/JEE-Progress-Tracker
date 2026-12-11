@@ -30,6 +30,41 @@
         "lastSyncedAt": { "type": "string", "description": "ISO timestamp of sync" }
       },
       "required": ["uid", "lastSyncedAt"]
+    },
+    "agentConfig": {
+      "title": "User Agent API Configuration",
+      "description": "Private per-user configuration for their read-only AI Agent API token and sharing preferences",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "token": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "High-entropy capability API token"
+        },
+        "enabled": { "type": "boolean", "description": "Whether the external Agent API feed is active" },
+        "includeNotes": { "type": "boolean", "description": "Whether lecture notes and bookmarks are included in the feed" },
+        "includeErrorLogs": { "type": "boolean", "description": "Whether unresolved mistake logs are included in the feed" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO creation timestamp" },
+        "lastPublishedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last feed publish" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
+      },
+      "required": ["uid", "token", "enabled", "includeNotes", "includeErrorLogs", "createdAt", "updatedAt"]
+    },
+    "agentFeed": {
+      "title": "Read-Only Agent Status Feed",
+      "description": "Pre-computed non-PII JEE preparation status snapshot keyed by an unguessable capability token",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "enabled": { "type": "boolean", "description": "Whether external reads are permitted" },
+        "schemaVersion": { "type": "string", "maxLength": 16, "description": "Feed payload schema version" },
+        "payloadJson": { "type": "string", "maxLength": 400000, "description": "Serialized JEE status summary JSON" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last publish" }
+      },
+      "required": ["ownerUid", "enabled", "schemaVersion", "payloadJson", "updatedAt"]
     }
   },
   "firestore": {
@@ -40,6 +75,14 @@
     "/users/{userId}/progress/{progressId}": {
       "schema": "userProgress",
       "description": "Stores user syllabus progress, error logs, and practice sessions for safe cloud persistence"
+    },
+    "/users/{userId}/agentConfig/{configId}": {
+      "schema": "agentConfig",
+      "description": "Stores the signed-in user's private AI Agent API token and privacy toggles"
+    },
+    "/agentFeeds/{tokenId}": {
+      "schema": "agentFeed",
+      "description": "Stores non-PII JEE readiness snapshots readable via exact capability token"
     }
   }
 }

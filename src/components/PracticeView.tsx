@@ -56,7 +56,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
           <button
             onClick={onOpenLogModal}
-            className="w-full sm:w-auto px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl shadow-sm hover:shadow-cyan-500/25 flex items-center justify-center gap-2 transition-all active:scale-95 shrink-0"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl shadow-sm hover:shadow-cyan-500/25 flex items-center justify-center gap-2 transition-all active:scale-95 shrink-0"
           >
             <PlusCircle className="w-4 h-4 stroke-[2.5]" />
             <span>Log Practice Session</span>
@@ -67,19 +67,19 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mt-4 pt-4 border-t border-white/[0.06]">
           <div className="bg-white/[0.02] p-2.5 sm:p-3 rounded-xl border border-white/[0.05]">
             <span className="text-[10px] sm:text-[11px] text-slate-400 block truncate">Total Questions</span>
-            <div className="text-lg sm:text-xl font-bold text-white font-mono">{totalAttempted}</div>
+            <div className="text-lg sm:text-xl font-bold text-white font-mono tabular-nums">{totalAttempted}</div>
           </div>
           <div className="bg-white/[0.02] p-2.5 sm:p-3 rounded-xl border border-white/[0.05]">
             <span className="text-[10px] sm:text-[11px] text-slate-400 block truncate">Overall Accuracy</span>
-            <div className="text-lg sm:text-xl font-bold text-cyan-400 font-mono">{avgAccuracy}%</div>
+            <div className="text-lg sm:text-xl font-bold text-cyan-400 font-mono tabular-nums">{avgAccuracy}%</div>
           </div>
           <div className="bg-white/[0.02] p-2.5 sm:p-3 rounded-xl border border-white/[0.05]">
             <span className="text-[10px] sm:text-[11px] text-slate-400 block truncate">Genuine Solves</span>
-            <div className="text-lg sm:text-xl font-bold text-emerald-400 font-mono">{totalGenuine} Qs</div>
+            <div className="text-lg sm:text-xl font-bold text-emerald-400 font-mono tabular-nums">{totalGenuine} Qs</div>
           </div>
           <div className="bg-white/[0.02] p-2.5 sm:p-3 rounded-xl border border-white/[0.05]">
             <span className="text-[10px] sm:text-[11px] text-slate-400 block truncate">Guesses Logged</span>
-            <div className="text-lg sm:text-xl font-bold text-amber-400 font-mono">{totalGuessed} Qs</div>
+            <div className="text-lg sm:text-xl font-bold text-amber-400 font-mono tabular-nums">{totalGuessed} Qs</div>
           </div>
         </div>
       </div>
@@ -176,7 +176,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
                 <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-white/[0.05]">
                   <div className="text-left sm:text-right">
-                    <div className="text-base sm:text-lg font-bold font-mono text-white flex items-center gap-1.5 sm:justify-end">
+                    <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-white flex items-center gap-1.5 sm:justify-end">
                       <span className={session.score >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
                         {session.score >= 0 ? `+${session.score}` : session.score} Marks
                       </span>
@@ -184,7 +184,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         ({session.accuracy}%)
                       </span>
                     </div>
-                    <div className="text-[10px] sm:text-[11px] text-slate-400 font-mono">
+                    <div className="text-[10px] sm:text-[11px] text-slate-400 font-mono tabular-nums">
                       {session.correct} Correct • {session.wrong} Wrong • {session.attempted} Total
                     </div>
                   </div>
@@ -192,7 +192,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   <button
                     onClick={() => onDeleteSession(session.id)}
                     title="Delete log"
-                    className="p-1.5 sm:p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-white/[0.04] transition-colors shrink-0"
+                    className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-400 hover:bg-white/[0.04] transition-colors shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

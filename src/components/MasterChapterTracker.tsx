@@ -1,13 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
-  Search, Filter, CheckCircle2, Circle, AlertTriangle, ShieldCheck, 
-  Play, PlusCircle, ArrowUpDown, ChevronDown, Check, BookOpen,
-  Sparkles, SlidersHorizontal, RefreshCw, Eye, LayoutGrid, List
+  Search, AlertTriangle, ShieldCheck, 
+  Play, PlusCircle, ArrowUpDown, BookOpen,
+  SlidersHorizontal, LayoutGrid, List, X, Check
 } from 'lucide-react';
-import { Chapter, Subject, Priority, WeaknessLevel } from '../types/jee';
+import { Chapter, Subject, Priority, WeaknessLevel, TheoryStatus } from '../types/jee';
 import { 
-  getBasicAccuracy, getPyqAccuracy, getGenuineSolvesPercent, 
-  calculateWeaknessLevel, calculateMasteryPercent 
+  getBasicAccuracy, getPyqAccuracy, 
+  calculateWeaknessLevel, calculateMasteryPercent,
+  compareChaptersCanonical
 } from '../utils/calculations';
 
 interface MasterChapterTrackerProps {
@@ -30,9 +31,24 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
   const [sortBy, setSortBy] = useState<'id' | 'mastery' | 'name' | 'priority' | 'pyqAccuracy'>('id');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   
-  // Chapter quick editing inline modal/row
+  // Chapter quick editing modal state
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'auto' | 'cards' | 'table'>('auto');
+
+  const editingChapter = useMemo(
+    () => chapters.find((c) => c.id === editingChapterId) || null,
+    [chapters, editingChapterId]
+  );
+
+  // Close quick edit modal on Escape
+  useEffect(() => {
+    if (!editingChapterId) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditingChapterId(null);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [editingChapterId]);
 
   // Filter & sort logic
   const filteredAndSortedChapters = useMemo(() => {
@@ -61,7 +77,11 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
           const rank = { Critical: 3, High: 2, Medium: 1 };
           comparison = rank[a.priority] - rank[b.priority];
         } else {
-          comparison = a.id.localeCompare(b.id);
+          comparison = compareChaptersCanonical(a, b);
+        }
+
+        if (comparison === 0) {
+          comparison = compareChaptersCanonical(a, b);
         }
 
         return sortOrder === 'asc' ? comparison : -comparison;
@@ -254,10 +274,21 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
             {/* View Mode Switcher */}
             <div className="flex rounded-xl bg-[#080c14] p-1 border border-white/[0.08] shrink-0">
               <button
+                onClick={() => setViewMode('auto')}
+                title="Responsive Auto View (Cards on mobile, Table on desktop)"
+                className={`px-2 py-1 text-[11px] font-medium rounded-lg transition-all ${
+                  viewMode === 'auto'
+                    ? 'bg-white/10 text-cyan-300 font-semibold'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Auto
+              </button>
+              <button
                 onClick={() => setViewMode('cards')}
                 title="Card Grid View"
                 className={`p-1.5 rounded-lg transition-all ${
-                  viewMode === 'cards' || (viewMode === 'auto')
+                  viewMode === 'cards'
                     ? 'bg-white/10 text-cyan-300'
                     : 'text-slate-400 hover:text-white'
                 }`}
@@ -308,9 +339,7 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
           </div>
         ) : (
           filteredAndSortedChapters.map((chapter) => {
-            const basicAcc = getBasicAccuracy(chapter);
             const pyqAcc = getPyqAccuracy(chapter);
-            const genuinePercent = getGenuineSolvesPercent(chapter);
             const weakness = calculateWeaknessLevel(chapter);
             const mastery = calculateMasteryPercent(chapter);
 
@@ -466,17 +495,24 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
                 <div className="flex items-center gap-2 pt-2 border-t border-white/[0.05]">
                   <button
                     onClick={() => onOpenStudyRoom(chapter.id)}
-                    className="flex-1 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-cyan-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors border border-white/[0.08]"
+                    className="flex-1 min-h-[38px] py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-cyan-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors border border-white/[0.08]"
                   >
                     <Play className="w-3 h-3 text-cyan-400" />
-                    <span>Watch Theory</span>
+                    <span>Theory</span>
                   </button>
                   <button
                     onClick={() => onOpenQuickLogModal(chapter.id)}
-                    className="flex-1 py-1.5 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors border border-cyan-800/60"
+                    className="flex-1 min-h-[38px] py-1.5 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 transition-colors border border-cyan-800/60"
                   >
                     <PlusCircle className="w-3 h-3" />
-                    <span>Log Solves</span>
+                    <span>Log</span>
+                  </button>
+                  <button
+                    onClick={() => setEditingChapterId(chapter.id)}
+                    title="Quick Edit Theory % & Basic Practice"
+                    className="min-h-[38px] px-3 py-1.5 bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 hover:text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-1 transition-colors border border-white/[0.08]"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -554,7 +590,6 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
                 filteredAndSortedChapters.map((chapter) => {
                   const basicAcc = getBasicAccuracy(chapter);
                   const pyqAcc = getPyqAccuracy(chapter);
-                  const genuinePercent = getGenuineSolvesPercent(chapter);
                   const weakness = calculateWeaknessLevel(chapter);
                   const mastery = calculateMasteryPercent(chapter);
 
@@ -758,6 +793,13 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
                           >
                             <PlusCircle className="w-3.5 h-3.5" />
                           </button>
+                          <button
+                            onClick={() => setEditingChapterId(chapter.id)}
+                            title="Quick Edit Theory % & Basic Practice"
+                            className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-indigo-500 hover:text-white text-slate-300 transition-colors border border-white/[0.06]"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -768,6 +810,154 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Inline Chapter Quick-Edit Modal */}
+      {editingChapter && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md"
+          onClick={() => setEditingChapterId(null)}
+        >
+          <div
+            className="bg-[#0c1220] border border-white/[0.1] rounded-2xl sm:rounded-3xl w-full max-w-md shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-4 sm:p-5 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-white/[0.02]">
+              <div className="min-w-0">
+                <div className="text-[11px] font-mono text-cyan-400">
+                  {editingChapter.subject} · {editingChapter.unit}
+                </div>
+                <h3 className="text-sm sm:text-base font-bold text-white truncate">{editingChapter.name}</h3>
+              </div>
+              <button
+                onClick={() => setEditingChapterId(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors shrink-0"
+                aria-label="Close quick edit"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4 text-xs">
+              {/* Theory Completion Slider */}
+              <div className="space-y-2 bg-white/[0.02] p-3.5 rounded-xl border border-white/[0.06]">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-200">Theory Completion</span>
+                  <span className="font-mono tabular-nums font-bold text-cyan-400">{editingChapter.theoryPercent}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={editingChapter.theoryPercent}
+                  onChange={(e) => {
+                    const pct = Number(e.target.value);
+                    const status: TheoryStatus = pct >= 98 ? 'Completed' : pct > 0 ? 'In Progress' : 'Not Started';
+                    onUpdateChapter(editingChapter.id, { theoryPercent: pct, theoryStatus: status });
+                  }}
+                  className="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-cyan-400"
+                />
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  {(['Not Started', 'In Progress', 'Completed'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => {
+                        const pct =
+                          st === 'Completed' ? 100 : st === 'Not Started' ? 0 : Math.max(10, Math.min(95, editingChapter.theoryPercent || 50));
+                        onUpdateChapter(editingChapter.id, { theoryStatus: st, theoryPercent: pct });
+                      }}
+                      className={`py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                        editingChapter.theoryStatus === st
+                          ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-bold'
+                          : 'bg-[#080c14] text-slate-400 border-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Basic Practice Quick Adjust */}
+              <div className="space-y-2 bg-white/[0.02] p-3.5 rounded-xl border border-white/[0.06]">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-slate-200">Basic Practice Totals</span>
+                  <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                    {getBasicAccuracy(editingChapter)}% acc
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-1">Attempted</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={2000}
+                      value={editingChapter.basicAttempted}
+                      onChange={(e) => {
+                        const att = Math.max(0, parseInt(e.target.value, 10) || 0);
+                        const cor = Math.min(att, editingChapter.basicCorrect);
+                        onUpdateChapter(editingChapter.id, { basicAttempted: att, basicCorrect: cor });
+                      }}
+                      className="w-full bg-[#080c14] border border-white/[0.08] rounded-xl py-2 px-3 text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-emerald-400 mb-1">Correct</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={editingChapter.basicAttempted}
+                      value={editingChapter.basicCorrect}
+                      onChange={(e) => {
+                        const cor = Math.min(editingChapter.basicAttempted, Math.max(0, parseInt(e.target.value, 10) || 0));
+                        onUpdateChapter(editingChapter.id, { basicCorrect: cor });
+                      }}
+                      className="w-full bg-[#080c14] border border-emerald-500/30 rounded-xl py-2 px-3 text-emerald-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Spaced Revisions & Live Preview */}
+              <div className="flex items-center justify-between bg-white/[0.02] p-3.5 rounded-xl border border-white/[0.06]">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-slate-400 mr-1">Revisions:</span>
+                  {(['revision1', 'revision2', 'revision3'] as const).map((revKey, i) => (
+                    <button
+                      key={revKey}
+                      type="button"
+                      onClick={() => onUpdateChapter(editingChapter.id, { [revKey]: !editingChapter[revKey] })}
+                      className={`w-8 h-8 rounded-lg text-[11px] font-bold border transition-colors ${
+                        editingChapter[revKey]
+                          ? 'bg-cyan-500 text-slate-950 border-cyan-400'
+                          : 'bg-[#080c14] text-slate-500 border-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      R{i + 1}
+                    </button>
+                  ))}
+                </div>
+                <div className="text-right font-mono tabular-nums">
+                  <div className="text-[10px] text-slate-400">{calculateWeaknessLevel(editingChapter)}</div>
+                  <div className="text-base font-bold text-cyan-400">{calculateMasteryPercent(editingChapter)}%</div>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingChapterId(null)}
+                  className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors"
+                >
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>Done</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

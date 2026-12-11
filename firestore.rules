@@ -6,8 +6,20 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
     }
 
     function isOwner(userId) {
@@ -15,20 +27,98 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTokenId(id) {
+      return id is string && id.size() >= 32 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAgentConfig(data) {
+      return data.keys().hasAll(['uid', 'token', 'enabled', 'includeNotes', 'includeErrorLogs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'token', 'enabled', 'includeNotes', 'includeErrorLogs', 'createdAt', 'lastPublishedAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && isValidTokenId(data.token)
+        && data.enabled is bool
+        && data.includeNotes is bool
+        && data.includeErrorLogs is bool
+        && data.createdAt is string
+        && data.createdAt.size() >= 1
+        && data.createdAt.size() <= 64
+        && (!('lastPublishedAt' in data) || (data.lastPublishedAt is string && data.lastPublishedAt.size() <= 64))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentFeed(data) {
+      return data.keys().hasAll(['ownerUid', 'enabled', 'schemaVersion', 'payloadJson', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'enabled', 'schemaVersion', 'payloadJson', 'updatedAt'])
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.enabled is bool
+        && data.schemaVersion is string
+        && data.schemaVersion.size() >= 1
+        && data.schemaVersion.size() <= 16
+        && data.payloadJson is string
+        && data.payloadJson.size() <= 400000
+        && data.updatedAt is timestamp;
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
       allow create, update: if isOwner(userId) && isValidId(userId);
-      allow delete: if isOwner(userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
 
       match /progress/{progressId} {
-        allow get, list: if isOwner(userId);
+        allow get, list: if isOwner(userId) && isValidId(userId);
         allow create, update: if isOwner(userId) && isValidId(userId) && isValidId(progressId);
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(progressId);
       }
+
+      match /agentConfig/{configId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(configId);
+        allow list: if false;
+        allow create: if isOwner(userId)
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(configId)
+          && isValidAgentConfig(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(configId)
+          && isValidAgentConfig(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'enabled', 'includeNotes', 'includeErrorLogs', 'lastPublishedAt', 'updatedAt'])
+          && incoming().updatedAt == request.time;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(configId);
+      }
+    }
+
+    match /agentFeeds/{tokenId} {
+      // Capability token read: unenumerable (list forbidden), zero PII stored, requires exact >=32 char random tokenId
+      allow get: if isValidTokenId(tokenId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidTokenId(tokenId)
+        && isValidAgentFeed(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidTokenId(tokenId)
+        && isValidAgentFeed(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'schemaVersion', 'payloadJson', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn()
+        && isEmailVerified()
+        && isValidTokenId(tokenId)
+        && existing().ownerUid == request.auth.uid;
     }
   }
 }

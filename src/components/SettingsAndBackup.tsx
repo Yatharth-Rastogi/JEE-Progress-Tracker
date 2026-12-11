@@ -1,13 +1,30 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { 
   Download, Upload, RefreshCw, Trash2, CheckCircle2, AlertCircle, 
-  Settings, Database, Sparkles, Shield, HardDrive, Target, Cloud, CloudUpload, LogOut, ShieldCheck
+  Settings, Shield, HardDrive, Target, Cloud, LogOut, ShieldCheck, Sparkles,
+  WifiOff, Play, Film, Smartphone, Bot, Copy, Check, Eye, EyeOff, KeyRound, Pause, Terminal
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { AppState } from '../types/jee';
 import { safeJsonStringify } from '../utils/calculations';
-import { getValidVideoUrlForChapter } from '../data/curatedVideos';
 import { mergeLoadedChaptersWithMaster } from '../data/syllabus';
+import {
+  estimateStatePayloadBytes,
+  FIRESTORE_DOC_BYTE_LIMIT,
+  createOrRotateAgentApiToken,
+  publishAgentFeed,
+  revokeAgentApiToken,
+} from '../utils/firebase';
+import type { AgentApiConfig } from '../utils/agentFeed';
+import {
+  OfflineVideoMeta,
+  listOfflineVideosMeta,
+  deleteOfflineVideo,
+  clearAllOfflineVideos,
+  getStorageQuotaEstimate,
+  formatBytes,
+} from '../utils/offlineVideoVault';
+import { PWAInstallButton } from './PWAInstallButton';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 interface SettingsAndBackupProps {
@@ -19,9 +36,15 @@ interface SettingsAndBackupProps {
   onUpdateTargetYear: (year: number) => void;
   user?: User | null;
   isSyncing?: boolean;
+  isOnline?: boolean;
+  pendingSync?: boolean;
   lastSyncedAt?: string | null;
   onSignInWithGoogle?: () => Promise<void>;
   onSignOut?: () => Promise<void>;
+  onManualSync?: () => Promise<void>;
+  onOpenStudyRoom?: (chapterId: string) => void;
+  agentConfig?: AgentApiConfig | null;
+  onUpdateAgentConfig?: (cfg: AgentApiConfig | null) => void;
 }
 
 export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
@@ -33,17 +56,185 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
   onUpdateTargetYear,
   user,
   isSyncing,
+  isOnline = true,
+  pendingSync = false,
   lastSyncedAt,
   onSignInWithGoogle,
   onSignOut,
+  onManualSync,
+  onOpenStudyRoom,
+  agentConfig = null,
+  onUpdateAgentConfig,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showClearVaultConfirm, setShowClearVaultConfirm] = useState(false);
   const [isCloudActionLoading, setIsCloudActionLoading] = useState(false);
+  const [offlineVideos, setOfflineVideos] = useState<OfflineVideoMeta[]>([]);
+  const [storageEstimate, setStorageEstimate] = useState<{ usageBytes: number; quotaBytes: number } | null>(null);
+
+  // Agent API controls state
+  const [isAgentBusy, setIsAgentBusy] = useState(false);
+  const [showTokenValue, setShowTokenValue] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
+  const [testPreviewJson, setTestPreviewJson] = useState<string | null>(null);
+  const [isTestingApi, setIsTestingApi] = useState(false);
+
+  const notifyTimerRef = useRef<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  const refreshVaultStats = useCallback(async () => {
+    const [list, est] = await Promise.all([
+      listOfflineVideosMeta(),
+      getStorageQuotaEstimate(),
+    ]);
+    setOfflineVideos(list);
+    setStorageEstimate(est);
+  }, []);
+
+  useEffect(() => {
+    void refreshVaultStats();
+  }, [refreshVaultStats]);
+
+  const totalVaultBytes = useMemo(
+    () => offlineVideos.reduce((acc, item) => acc + (item.sizeBytes || 0), 0),
+    [offlineVideos]
+  );
+
+  const chapterNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ch of appState.chapters) {
+      map.set(ch.id, ch.name);
+    }
+    return map;
+  }, [appState.chapters]);
+
+  const payloadBytes = useMemo(() => estimateStatePayloadBytes(appState), [appState]);
+  const payloadKb = Math.round(payloadBytes / 1024);
+  const maxKb = Math.round(FIRESTORE_DOC_BYTE_LIMIT / 1024);
+  const payloadPercent = Math.min(100, Math.max(1, Math.round((payloadBytes / FIRESTORE_DOC_BYTE_LIMIT) * 100)));
+
+  useEffect(() => {
+    return () => {
+      if (notifyTimerRef.current !== null) window.clearTimeout(notifyTimerRef.current);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const agentEndpointUrl = agentConfig
+    ? `${appOrigin}/api/agent/status?key=${agentConfig.token}`
+    : '';
+  const agentBearerEndpointUrl = `${appOrigin}/api/agent/status`;
+  const openApiSchemaUrl = `${appOrigin}/api/agent/openapi.json`;
+
+  const handleCopyText = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedId(null);
+        copyTimerRef.current = null;
+      }, 2200);
+    } catch {
+      showNotification('error', 'Could not copy automatically. Please select and copy manually.');
+    }
+  };
+
+  const handleCreateOrRotateAgentKey = async () => {
+    if (!user || !isOnline || isAgentBusy) return;
+    try {
+      setIsAgentBusy(true);
+      const nextCfg = await createOrRotateAgentApiToken(
+        user,
+        agentConfig?.token || null,
+        {
+          enabled: agentConfig ? agentConfig.enabled : true,
+          includeNotes: agentConfig ? agentConfig.includeNotes : false,
+          includeErrorLogs: agentConfig ? agentConfig.includeErrorLogs : true,
+        },
+        appState
+      );
+      onUpdateAgentConfig?.(nextCfg);
+      setShowTokenValue(true);
+      setTestPreviewJson(null);
+      showNotification(
+        'success',
+        agentConfig
+          ? 'New Agent API key generated! Your previous key is now revoked.'
+          : 'Agent API key created and live status feed published!'
+      );
+    } catch (err: any) {
+      showNotification('error', err?.message || 'Failed to create Agent API key.');
+    } finally {
+      setIsAgentBusy(false);
+    }
+  };
+
+  const handleUpdateAgentPrefs = async (patch: Partial<Pick<AgentApiConfig, 'enabled' | 'includeNotes' | 'includeErrorLogs'>>) => {
+    if (!user || !agentConfig || !isOnline || isAgentBusy) return;
+    const updated: AgentApiConfig = { ...agentConfig, ...patch };
+    try {
+      setIsAgentBusy(true);
+      const publishedAt = await publishAgentFeed(user, updated, appState);
+      onUpdateAgentConfig?.({ ...updated, lastPublishedAt: publishedAt });
+      showNotification('success', 'Agent API preferences updated.');
+    } catch (err: any) {
+      showNotification('error', err?.message || 'Failed to update Agent API settings.');
+    } finally {
+      setIsAgentBusy(false);
+    }
+  };
+
+  const handleRevokeAgentKey = async () => {
+    if (!user || !agentConfig || !isOnline || isAgentBusy) return;
+    try {
+      setIsAgentBusy(true);
+      await revokeAgentApiToken(user, agentConfig.token);
+      onUpdateAgentConfig?.(null);
+      setShowRevokeConfirm(false);
+      setTestPreviewJson(null);
+      showNotification('success', 'Agent API key permanently revoked.');
+    } catch (err: any) {
+      showNotification('error', err?.message || 'Failed to revoke Agent API key.');
+    } finally {
+      setIsAgentBusy(false);
+    }
+  };
+
+  const handleTestAgentApi = async () => {
+    if (!agentConfig || isTestingApi) return;
+    try {
+      setIsTestingApi(true);
+      const resp = await fetch(`/api/agent/status?section=overview`, {
+        headers: { Authorization: `Bearer ${agentConfig.token}` },
+      });
+      const json = await resp.json();
+      setTestPreviewJson(JSON.stringify(json, null, 2));
+    } catch (err: any) {
+      showNotification('error', err?.message || 'Test request failed.');
+    } finally {
+      setIsTestingApi(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showResetConfirm) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowResetConfirm(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showResetConfirm]);
 
   const showNotification = (type: 'success' | 'error', text: string) => {
+    if (notifyTimerRef.current !== null) {
+      window.clearTimeout(notifyTimerRef.current);
+    }
     if (type === 'success') {
       setSuccessMsg(text);
       setErrorMsg(null);
@@ -51,9 +242,10 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
       setErrorMsg(text);
       setSuccessMsg(null);
     }
-    setTimeout(() => {
+    notifyTimerRef.current = window.setTimeout(() => {
       setSuccessMsg(null);
       setErrorMsg(null);
+      notifyTimerRef.current = null;
     }, 4000);
   };
 
@@ -124,7 +316,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
         </div>
         <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Settings & Data Persistence</h1>
         <p className="text-slate-400 text-xs mt-0.5">
-          All progress is preserved in your browser's private <code className="text-cyan-300 font-mono">localStorage</code> and continuously auto-synced with Google Cloud.
+          All progress is saved on-device in <code className="text-cyan-300 font-mono">localStorage</code> + IndexedDB even offline, and auto-synced with Cloud Firestore when online.
         </p>
 
         {successMsg && (
@@ -162,6 +354,186 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
         )}
       </div>
 
+      {/* Offline Mode, PWA Install & Offline Video Vault Card */}
+      <div className="bg-slate-900/50 backdrop-blur-md border border-white/[0.08] rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 sm:p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 shrink-0">
+              <Smartphone className="w-5 h-5 sm:w-6 sm:h-6" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
+                <span>Offline App &amp; Video Vault</span>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono border font-semibold ${
+                  isOnline
+                    ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/50'
+                    : 'bg-amber-950/80 text-amber-300 border-amber-700/50'
+                }`}>
+                  {isOnline ? 'Online · Offline Cache Ready' : 'Offline Mode Active'}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Install as an app for instant offline launch, queue progress locally without Wi-Fi, and manage chapter lectures stored on this device.
+              </p>
+            </div>
+          </div>
+
+          <div className="shrink-0">
+            <PWAInstallButton />
+          </div>
+        </div>
+
+        {/* Offline Sync Outbox Summary */}
+        <div className="p-3.5 rounded-xl bg-[#080c14]/80 border border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 text-xs">
+            <div className="font-semibold text-white flex items-center gap-2">
+              {!isOnline ? (
+                <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              ) : (
+                <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${pendingSync ? 'text-amber-400' : 'text-emerald-400'}`} />
+              )}
+              <span>
+                {!user
+                  ? 'Device-First Storage Active'
+                  : !isOnline
+                  ? pendingSync
+                    ? 'Offline changes queued on device — will auto-sync when online'
+                    : 'Offline ready — new edits will queue automatically'
+                  : pendingSync
+                  ? 'Pending offline changes waiting to sync'
+                  : isSyncing
+                  ? 'Syncing with Google Cloud...'
+                  : 'All device progress synced to Google Cloud'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+              {lastSyncedAt
+                ? `Last cloud sync: ${new Date(lastSyncedAt).toLocaleString()}`
+                : 'Sign in with Google below to mirror your device progress to Cloud Firestore.'}
+            </p>
+          </div>
+
+          {user && onManualSync && (
+            <button
+              type="button"
+              onClick={async () => {
+                await onManualSync();
+                showNotification('success', 'Cloud reconciliation completed.');
+              }}
+              disabled={!isOnline || isSyncing}
+              className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 disabled:cursor-not-allowed border border-white/[0.1] text-cyan-300 text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{pendingSync ? 'Sync Offline Queue Now' : 'Sync Now'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Offline Video Vault Storage Manager */}
+        <div className="p-3.5 sm:p-4 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-cyan-400" />
+                <span>Saved Offline Lecture Videos ({offlineVideos.length})</span>
+              </h3>
+              <p className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+                Vault usage: {formatBytes(totalVaultBytes)}
+                {storageEstimate && storageEstimate.quotaBytes > 0
+                  ? ` • Browser storage: ${formatBytes(storageEstimate.usageBytes)} / ${formatBytes(storageEstimate.quotaBytes)}`
+                  : ''}
+              </p>
+            </div>
+
+            {offlineVideos.length > 0 && (
+              showClearVaultConfirm ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await clearAllOfflineVideos();
+                      setShowClearVaultConfirm(false);
+                      await refreshVaultStats();
+                      showNotification('success', 'Cleared all offline videos from device storage.');
+                    }}
+                    className="min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold"
+                  >
+                    Confirm Clear All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowClearVaultConfirm(false)}
+                    className="min-h-[38px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-white/[0.06] text-slate-300 text-[11px]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowClearVaultConfirm(true)}
+                  className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-semibold flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear Vault</span>
+                </button>
+              )
+            )}
+          </div>
+
+          {offlineVideos.length === 0 ? (
+            <div className="p-3 rounded-lg bg-[#080c14]/70 border border-white/[0.05] text-[11px] text-slate-400">
+              No offline lecture videos saved yet. Open any chapter in the <strong className="text-cyan-300">Video Study</strong> tab and click <strong className="text-white">Offline Video Vault</strong> to import a local MP4/WebM or download a direct MP4 URL.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              {offlineVideos.map((vid) => (
+                <div
+                  key={vid.chapterId}
+                  className="p-2.5 rounded-xl bg-[#080c14]/80 border border-white/[0.07] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                      <Film className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="truncate">{chapterNameById.get(vid.chapterId) || vid.chapterId}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 font-mono truncate tabular-nums">
+                      {vid.fileName} · {formatBytes(vid.sizeBytes)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {onOpenStudyRoom && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudyRoom(vid.chapterId)}
+                        className="min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[11px] font-semibold flex items-center gap-1"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Watch</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteOfflineVideo(vid.chapterId);
+                        await refreshVaultStats();
+                        showNotification('success', `Removed offline video for ${chapterNameById.get(vid.chapterId) || vid.chapterId}.`);
+                      }}
+                      className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-[11px] font-semibold flex items-center gap-1"
+                      title="Delete offline video copy"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span className="sm:hidden">Remove</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Target Settings Card */}
       <div className="bg-slate-900/50 backdrop-blur-md border border-white/[0.08] rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
         <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
@@ -175,7 +547,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
             <select
               value={appState.targetExamYear || 2026}
               onChange={(e) => onUpdateTargetYear(parseInt(e.target.value))}
-              className="w-full bg-[#080c14] border border-white/[0.08] text-white rounded-xl p-2.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              className="w-full min-h-[44px] sm:min-h-0 bg-[#080c14] border border-white/[0.08] text-white rounded-xl p-2.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500"
             >
               <option value={2025}>JEE 2025 (Final Push)</option>
               <option value={2026}>JEE 2026 (Target Batch)</option>
@@ -193,7 +565,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
               step="5"
               value={appState.dailyGoalQuestions || 40}
               onChange={(e) => onUpdateDailyGoal(parseInt(e.target.value) || 40)}
-              className="w-full bg-[#080c14] border border-white/[0.08] text-white rounded-xl p-2.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500"
+              className="w-full min-h-[44px] sm:min-h-0 bg-[#080c14] border border-white/[0.08] text-white rounded-xl p-2.5 text-xs font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
             />
             <p className="text-[11px] text-slate-500">Recommended: 35-50 high-yield questions/day.</p>
           </div>
@@ -210,8 +582,12 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
             <div>
               <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
                 <span>Google Cloud Automatic Backup</span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 font-semibold">
-                  Active
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono border font-semibold ${
+                  !isOnline
+                    ? 'bg-amber-950/80 text-amber-300 border-amber-700/50'
+                    : 'bg-emerald-950/80 text-emerald-300 border-emerald-700/50'
+                }`}>
+                  {!isOnline ? 'Queued Offline' : 'Active'}
                 </span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -331,6 +707,319 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
             </span>
           </div>
         )}
+
+        {/* Cloud Payload Health Check */}
+        <div className="p-3 sm:p-3.5 bg-[#080c14]/70 border border-white/[0.06] rounded-xl space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-300">Cloud Storage Health</span>
+            <span className={`font-mono tabular-nums font-medium ${
+              payloadPercent >= 85 ? 'text-rose-400' : payloadPercent >= 65 ? 'text-amber-300' : 'text-emerald-400'
+            }`}>
+              {payloadKb} KB / {maxKb} KB ({payloadPercent}%)
+            </span>
+          </div>
+          <div className="w-full bg-slate-950 rounded-full h-1.5 overflow-hidden border border-white/[0.05]">
+            <div
+              className={`h-full rounded-full transition-all ${
+                payloadPercent >= 85 ? 'bg-rose-500' : payloadPercent >= 65 ? 'bg-amber-400' : 'bg-emerald-400'
+              }`}
+              style={{ width: `${payloadPercent}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* AI Agent API Access Card */}
+      <div className="bg-slate-900/50 backdrop-blur-md border border-indigo-500/25 rounded-2xl p-4 sm:p-6 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="p-2 sm:p-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 shrink-0">
+              <Bot className="w-5 h-5 sm:w-6 sm:h-6" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
+                <span>AI Agent API Access</span>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono border font-semibold ${
+                  !agentConfig
+                    ? 'bg-slate-900 text-slate-400 border-white/[0.08]'
+                    : agentConfig.enabled
+                    ? 'bg-emerald-950/80 text-emerald-300 border-emerald-700/50'
+                    : 'bg-amber-950/80 text-amber-300 border-amber-700/50'
+                }`}>
+                  {!agentConfig ? 'Not Created' : agentConfig.enabled ? 'Active · Read-Only' : 'Paused'}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Generate one private read-only API link/key so any AI agent (ChatGPT, Claude, custom bots) can check your live JEE mastery, weak chapters, mocks, and revision queue.
+              </p>
+            </div>
+          </div>
+
+          {user && !agentConfig && (
+            <button
+              type="button"
+              onClick={handleCreateOrRotateAgentKey}
+              disabled={!isOnline || isAgentBusy}
+              className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all shrink-0 active:scale-95"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span>{isAgentBusy ? 'Creating...' : 'Create Agent API Key'}</span>
+            </button>
+          )}
+        </div>
+
+        {!user ? (
+          <div className="p-3.5 rounded-xl bg-[#080c14]/80 border border-white/[0.06] text-xs text-slate-400 flex items-start gap-2.5">
+            <Shield className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+            <span>
+              Sign in with Google above first so your live study summary can be published safely to Cloud Firestore for your AI agent to read.
+            </span>
+          </div>
+        ) : agentConfig ? (
+          <div className="space-y-3.5">
+            {/* Credentials & Quick Copy */}
+            <div className="p-3.5 sm:p-4 rounded-xl bg-[#080c14]/85 border border-white/[0.08] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Personal API Key &amp; Live Endpoint</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTokenValue((v) => !v)}
+                    className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-slate-300 text-[11px] font-medium flex items-center gap-1"
+                  >
+                    {showTokenValue ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    <span>{showTokenValue ? 'Hide Key' : 'Reveal Key'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateOrRotateAgentKey}
+                    disabled={!isOnline || isAgentBusy}
+                    className="min-h-[36px] sm:min-h-0 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 border border-white/[0.08] text-amber-300 text-[11px] font-medium flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isAgentBusy ? 'animate-spin' : ''}`} />
+                    <span>Regenerate</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Bearer Key row */}
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-400 font-medium block">API Key (Bearer Token)</label>
+                <div className="flex items-stretch gap-2">
+                  <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-indigo-300 truncate flex items-center">
+                    {showTokenValue
+                      ? agentConfig.token
+                      : `${agentConfig.token.slice(0, 8)}••••••••••••••••••••••••${agentConfig.token.slice(-4)}`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText('token', agentConfig.token)}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                  >
+                    {copiedId === 'token' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
+                    <span>{copiedId === 'token' ? 'Copied' : 'Copy Key'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Direct URL row */}
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-400 font-medium block">
+                  One-Link Status URL (Give this URL directly to bots or scripts)
+                </label>
+                <div className="flex items-stretch gap-2">
+                  <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 truncate flex items-center">
+                    {showTokenValue
+                      ? agentEndpointUrl
+                      : `${agentBearerEndpointUrl}?key=${agentConfig.token.slice(0, 8)}••••`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText('url', agentEndpointUrl)}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0"
+                  >
+                    {copiedId === 'url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedId === 'url' ? 'Copied!' : 'Copy URL'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* OpenAPI Schema URL */}
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-400 font-medium block">
+                  OpenAPI Schema URL (For ChatGPT Custom GPT Actions / Agent Builders)
+                </label>
+                <div className="flex items-stretch gap-2">
+                  <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-slate-300 truncate flex items-center">
+                    {openApiSchemaUrl}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText('openapi', openApiSchemaUrl)}
+                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                  >
+                    {copiedId === 'openapi' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedId === 'openapi' ? 'Copied' : 'Copy Schema'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Privacy & Access Controls */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                disabled={!isOnline || isAgentBusy}
+                onClick={() => handleUpdateAgentPrefs({ enabled: !agentConfig.enabled })}
+                className={`min-h-[44px] p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                  agentConfig.enabled
+                    ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+                    : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold flex items-center gap-1.5">
+                    {agentConfig.enabled ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Pause className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                    <span>{agentConfig.enabled ? 'API Enabled' : 'API Paused'}</span>
+                  </div>
+                  <div className="text-[11px] opacity-75 truncate">Tap to {agentConfig.enabled ? 'pause' : 'resume'}</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isOnline || isAgentBusy}
+                onClick={() => handleUpdateAgentPrefs({ includeErrorLogs: !agentConfig.includeErrorLogs })}
+                className={`min-h-[44px] p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                  agentConfig.includeErrorLogs
+                    ? 'bg-cyan-950/35 border-cyan-500/35 text-cyan-200'
+                    : 'bg-white/[0.02] border-white/[0.08] text-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold">Error Notebook</div>
+                  <div className="text-[11px] opacity-75">{agentConfig.includeErrorLogs ? 'Shared with agent' : 'Hidden from agent'}</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isOnline || isAgentBusy}
+                onClick={() => handleUpdateAgentPrefs({ includeNotes: !agentConfig.includeNotes })}
+                className={`min-h-[44px] p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                  agentConfig.includeNotes
+                    ? 'bg-cyan-950/35 border-cyan-500/35 text-cyan-200'
+                    : 'bg-white/[0.02] border-white/[0.08] text-slate-300'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold">Notes &amp; Bookmarks</div>
+                  <div className="text-[11px] opacity-75">{agentConfig.includeNotes ? 'Shared with agent' : 'Hidden from agent'}</div>
+                </div>
+              </button>
+            </div>
+
+            {/* Action Bar: Copy Ready Prompt, Sync Feed Now, Test API, Revoke */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const promptText = `You are my JEE Main & Advanced study coach. You can fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}\n\nTip: Append &format=markdown for a concise briefing, or &subject=Physics (or Chemistry / Mathematics) to focus on one subject.`;
+                    void handleCopyText('prompt', promptText);
+                  }}
+                  className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+                >
+                  {copiedId === 'prompt' ? <Check className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+                  <span>{copiedId === 'prompt' ? 'Prompt Copied!' : 'Copy Ready Prompt for Any Agent'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleUpdateAgentPrefs({})}
+                  disabled={!isOnline || isAgentBusy}
+                  className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 border border-white/[0.08] text-slate-200 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isAgentBusy ? 'animate-spin' : ''}`} />
+                  <span>Push Latest Snapshot</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTestAgentApi}
+                  disabled={!isOnline || isTestingApi}
+                  className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 border border-white/[0.08] text-cyan-300 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Terminal className="w-3.5 h-3.5" />
+                  <span>{isTestingApi ? 'Testing...' : 'Test Live API'}</span>
+                </button>
+              </div>
+
+              {showRevokeConfirm ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleRevokeAgentKey}
+                    disabled={!isOnline || isAgentBusy}
+                    className="min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+                  >
+                    Confirm Revoke
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRevokeConfirm(false)}
+                    className="min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl bg-white/[0.06] text-slate-300 text-xs"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowRevokeConfirm(true)}
+                  className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Revoke Key</span>
+                </button>
+              )}
+            </div>
+
+            {agentConfig.lastPublishedAt && (
+              <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                Feed auto-updates as you study · Last published: {new Date(agentConfig.lastPublishedAt).toLocaleString()}
+              </p>
+            )}
+
+            {testPreviewJson && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-emerald-300 font-mono">
+                  <span>Live Response from /api/agent/status?section=overview</span>
+                  <button
+                    type="button"
+                    onClick={() => setTestPreviewJson(null)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    Close Preview
+                  </button>
+                </div>
+                <pre className="p-3 rounded-xl bg-black/70 border border-emerald-500/25 text-[11px] font-mono text-slate-200 overflow-x-auto max-h-60">
+                  {testPreviewJson}
+                </pre>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="p-3.5 rounded-xl bg-[#080c14]/70 border border-white/[0.06] text-xs text-slate-400 space-y-1">
+            <p className="text-slate-300 font-medium">How it works:</p>
+            <p className="text-[11px] leading-relaxed">
+              Click <strong className="text-white">Create Agent API Key</strong> to generate a private read-only URL &amp; Bearer key. Your study status updates automatically in the cloud whenever you log PYQs, mocks, revisions, or watch lectures—and you can pause or revoke access anytime.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Backup and Restore Cards */}
@@ -349,7 +1038,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
 
           <button
             onClick={handleExportJson}
-            className="w-full py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl shadow-sm hover:shadow-cyan-500/25 transition-all flex items-center justify-center gap-2 active:scale-95"
+            className="w-full min-h-[44px] sm:min-h-0 py-2.5 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs rounded-xl shadow-sm hover:shadow-cyan-500/25 transition-all flex items-center justify-center gap-2 active:scale-95"
           >
             <Download className="w-4 h-4 stroke-[2.5]" />
             <span>Export JSON Backup</span>
@@ -378,7 +1067,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
 
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="w-full py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-white font-semibold text-xs rounded-xl border border-white/[0.1] transition-all flex items-center justify-center gap-2 active:scale-95"
+            className="w-full min-h-[44px] sm:min-h-0 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-white font-semibold text-xs rounded-xl border border-white/[0.1] transition-all flex items-center justify-center gap-2 active:scale-95"
           >
             <Upload className="w-4 h-4 text-indigo-400" />
             <span>Select JSON File to Restore</span>
@@ -407,7 +1096,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
             </div>
             <button
               onClick={onLoadSampleData}
-              className="py-2 px-3 bg-white/[0.04] hover:bg-white/[0.08] text-amber-300 text-xs font-medium rounded-lg border border-amber-500/20 transition-all flex items-center justify-center gap-1.5"
+              className="min-h-[44px] sm:min-h-0 py-2 px-3 bg-white/[0.04] hover:bg-white/[0.08] text-amber-300 text-xs font-medium rounded-lg border border-amber-500/20 transition-all flex items-center justify-center gap-1.5"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Load Sample Demo Data
@@ -427,7 +1116,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
             </div>
             <button
               onClick={() => setShowResetConfirm(true)}
-              className="py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium rounded-lg border border-rose-500/25 transition-all flex items-center justify-center gap-1.5"
+              className="min-h-[44px] sm:min-h-0 py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium rounded-lg border border-rose-500/25 transition-all flex items-center justify-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Reset All Progress
@@ -438,8 +1127,14 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
 
       {/* Confirmation Modal */}
       {showResetConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-[#0c1220] border border-white/[0.1] rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+          onClick={() => setShowResetConfirm(false)}
+        >
+          <div
+            className="bg-[#0c1220] border border-white/[0.1] rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="w-12 h-12 rounded-full bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>

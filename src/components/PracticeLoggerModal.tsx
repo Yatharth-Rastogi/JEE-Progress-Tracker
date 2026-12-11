@@ -4,7 +4,7 @@ import {
   Sparkles, BookOpen, Calculator, Calendar, Tag, FileText
 } from 'lucide-react';
 import { Chapter, PracticeSession, Subject } from '../types/jee';
-import { calculateJeeScore } from '../utils/calculations';
+import { calculateJeeScore, getTodayLocalDateString } from '../utils/calculations';
 
 interface PracticeLoggerModalProps {
   isOpen: boolean;
@@ -25,7 +25,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
   const [selectedChapterId, setSelectedChapterId] = useState<string>('');
   const [practiceType, setPracticeType] = useState<'PYQ Practice' | 'Basic Practice'>('PYQ Practice');
   const [source, setSource] = useState('JEE Main 2024 PYQs');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(getTodayLocalDateString());
 
   // Numbers
   const [attempted, setAttempted] = useState<number>(20);
@@ -40,8 +40,21 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
   const [notes, setNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync selected chapter
+  // Reset form fields and sync target chapter whenever modal opens or defaultChapterId changes
   useEffect(() => {
+    if (!isOpen) return;
+
+    setPracticeType('PYQ Practice');
+    setSource('JEE Main 2024 PYQs');
+    setDate(getTodayLocalDateString());
+    setAttempted(20);
+    setCorrect(16);
+    setWrong(4);
+    setGuessedCorrect(2);
+    setGuessedWrong(2);
+    setNotes('');
+    setErrorMessage(null);
+
     if (defaultChapterId) {
       const found = chapters.find((c) => c.id === defaultChapterId);
       if (found) {
@@ -51,12 +64,22 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
       }
     }
 
-    // Default to first chapter of selected subject
-    const subjectChapters = chapters.filter((c) => c.subject === selectedSubject);
-    if (subjectChapters.length > 0 && !selectedChapterId) {
-      setSelectedChapterId(subjectChapters[0].id);
+    const firstPhysics = chapters.find((c) => c.subject === 'Physics') || chapters[0];
+    if (firstPhysics) {
+      setSelectedSubject(firstPhysics.subject);
+      setSelectedChapterId(firstPhysics.id);
     }
-  }, [defaultChapterId, selectedSubject, chapters]);
+  }, [isOpen, defaultChapterId, chapters]);
+
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // Subject change updates default chapter
   const handleSubjectChange = (newSub: Subject) => {
@@ -163,7 +186,10 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
   const availableChapters = chapters.filter((c) => c.subject === selectedSubject);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+      onClick={onClose}
+    >
       <div 
         className="bg-[#0c1220] border border-white/[0.1] rounded-2xl sm:rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
