@@ -102,12 +102,41 @@ export default function App() {
   agentConfigRef.current = agentConfig;
 
   // Current Active Tab: 0 = Dashboard, 1 = Master Tracker, 2 = YouTube Study Room, 3 = Practice, 4 = Mocks & Error, 5 = Settings
-  const [activeTab, setActiveTab] = useState<number>(0);
+  const [activeTab, setActiveTab] = useState<number>(() => {
+    try {
+      const savedTab = sessionStorage.getItem('jee_active_tab_v1');
+      const parsed = savedTab !== null ? Number(savedTab) : 0;
+      if (Number.isInteger(parsed) && parsed >= 0 && parsed <= 5) return parsed;
+    } catch {}
+    return 0;
+  });
 
-  // Quick Log Modal State
-  const [isLogModalOpen, setIsLogModalOpen] = useState(false);
+  // Quick Log Modal State (also restores open new-log modal if browser reloads the tab)
+  const [isLogModalOpen, setIsLogModalOpen] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('jee_practice_modal_open_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [modalTargetChapterId, setModalTargetChapterId] = useState<string | undefined>(undefined);
   const [editingPracticeSession, setEditingPracticeSession] = useState<PracticeSession | null>(null);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('jee_active_tab_v1', String(activeTab));
+    } catch {}
+  }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      if (isLogModalOpen && !editingPracticeSession) {
+        sessionStorage.setItem('jee_practice_modal_open_v1', '1');
+      } else {
+        sessionStorage.removeItem('jee_practice_modal_open_v1');
+      }
+    } catch {}
+  }, [isLogModalOpen, editingPracticeSession]);
 
   // Update persistent device outbox whenever a local mutation happens
   const markLocalMutation = (opts?: {

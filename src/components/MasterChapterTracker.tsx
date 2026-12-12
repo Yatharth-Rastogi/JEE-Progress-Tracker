@@ -893,13 +893,14 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
                       type="number"
                       min={0}
                       max={2000}
+                      inputMode="numeric"
                       value={editingChapter.basicAttempted}
                       onChange={(e) => {
                         const att = Math.max(0, parseInt(e.target.value, 10) || 0);
                         const cor = Math.min(att, editingChapter.basicCorrect);
                         onUpdateChapter(editingChapter.id, { basicAttempted: att, basicCorrect: cor });
                       }}
-                      className="w-full bg-[#080c14] border border-white/[0.08] rounded-xl py-2 px-3 text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                      className="w-full bg-[#080c14] border border-white/[0.08] rounded-xl py-2 px-3 text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
                   </div>
                   <div>
@@ -908,12 +909,13 @@ export const MasterChapterTracker: React.FC<MasterChapterTrackerProps> = ({
                       type="number"
                       min={0}
                       max={editingChapter.basicAttempted}
+                      inputMode="numeric"
                       value={editingChapter.basicCorrect}
                       onChange={(e) => {
                         const cor = Math.min(editingChapter.basicAttempted, Math.max(0, parseInt(e.target.value, 10) || 0));
                         onUpdateChapter(editingChapter.id, { basicCorrect: cor });
                       }}
-                      className="w-full bg-[#080c14] border border-emerald-500/30 rounded-xl py-2 px-3 text-emerald-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full bg-[#080c14] border border-emerald-500/30 rounded-xl py-2 px-3 text-emerald-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
                   </div>
                 </div>

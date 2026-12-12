@@ -59,6 +59,9 @@ const EMPTY_SUBJECT_FORM: SubjectFormState = {
   timeMinutes: '',
 };
 
+const NUMBER_INPUT_NO_SPIN =
+  '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
 const FULL_PATTERN_SUBJECT_FORM: SubjectFormState = {
   totalQuestions: '25',
   attempted: '',
@@ -98,30 +101,120 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
   onToggleErrorResolved,
   onDeleteErrorLog,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'mockTests' | 'errorLog'>('mockTests');
+  const [activeSubTab, setActiveSubTab] = useState<'mockTests' | 'errorLog'>(() => {
+    try {
+      const saved = sessionStorage.getItem('jee_mocks_subtab_v1');
+      if (saved === 'errorLog' || saved === 'mockTests') return saved;
+    } catch {}
+    return 'mockTests';
+  });
   const [hoveredMockIdx, setHoveredMockIdx] = useState<number | null>(null);
 
+  const MOCK_DRAFT_KEY = 'jee_mock_logger_draft_v1';
+  const MOCK_MODAL_OPEN_KEY = 'jee_mock_modal_open_v1';
+
+  const loadMockDraft = () => {
+    try {
+      const raw = sessionStorage.getItem(MOCK_DRAFT_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  };
+  const initialDraft = useMemo(() => loadMockDraft(), []);
+
   // Modal states
-  const [showAddMockModal, setShowAddMockModal] = useState(false);
+  const [showAddMockModal, setShowAddMockModal] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(MOCK_MODAL_OPEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [editingMockId, setEditingMockId] = useState<string | null>(null);
   const [showAddErrorModal, setShowAddErrorModal] = useState(false);
 
   // Mock Test Form State
-  const [mockTitle, setMockTitle] = useState('JEE Main Full Syllabus Mock');
-  const [mockDate, setMockDate] = useState(getTodayLocalDateString());
-  const [mockType, setMockType] = useState<'Full 300M Test' | 'Part Test' | 'Subject Mock'>(
-    'Full 300M Test'
+  const [mockTitle, setMockTitle] = useState(
+    () => initialDraft?.mockTitle ?? 'JEE Main Full Syllabus Mock'
   );
-  const [mockDurationStr, setMockDurationStr] = useState('180');
-  const [mockTimeTakenStr, setMockTimeTakenStr] = useState('');
-  const [mockMaxScoreStr, setMockMaxScoreStr] = useState('300');
-  const [mockTotalQuestionsStr, setMockTotalQuestionsStr] = useState('75');
-  const [mockNotes, setMockNotes] = useState('');
+  const [mockDate, setMockDate] = useState(
+    () => initialDraft?.mockDate ?? getTodayLocalDateString()
+  );
+  const [mockType, setMockType] = useState<'Full 300M Test' | 'Part Test' | 'Subject Mock'>(
+    () => initialDraft?.mockType ?? 'Full 300M Test'
+  );
+  const [mockDurationStr, setMockDurationStr] = useState(
+    () => initialDraft?.mockDurationStr ?? '180'
+  );
+  const [mockTimeTakenStr, setMockTimeTakenStr] = useState(
+    () => initialDraft?.mockTimeTakenStr ?? ''
+  );
+  const [mockMaxScoreStr, setMockMaxScoreStr] = useState(
+    () => initialDraft?.mockMaxScoreStr ?? '300'
+  );
+  const [mockTotalQuestionsStr, setMockTotalQuestionsStr] = useState(
+    () => initialDraft?.mockTotalQuestionsStr ?? '75'
+  );
+  const [mockNotes, setMockNotes] = useState(() => initialDraft?.mockNotes ?? '');
   const [mockError, setMockError] = useState<string | null>(null);
 
-  const [phyForm, setPhyForm] = useState<SubjectFormState>(FULL_PATTERN_SUBJECT_FORM);
-  const [chemForm, setChemForm] = useState<SubjectFormState>(FULL_PATTERN_SUBJECT_FORM);
-  const [mathForm, setMathForm] = useState<SubjectFormState>(FULL_PATTERN_SUBJECT_FORM);
+  const [phyForm, setPhyForm] = useState<SubjectFormState>(
+    () => initialDraft?.phyForm ?? FULL_PATTERN_SUBJECT_FORM
+  );
+  const [chemForm, setChemForm] = useState<SubjectFormState>(
+    () => initialDraft?.chemForm ?? FULL_PATTERN_SUBJECT_FORM
+  );
+  const [mathForm, setMathForm] = useState<SubjectFormState>(
+    () => initialDraft?.mathForm ?? FULL_PATTERN_SUBJECT_FORM
+  );
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('jee_mocks_subtab_v1', activeSubTab);
+    } catch {}
+  }, [activeSubTab]);
+
+  useEffect(() => {
+    try {
+      if (showAddMockModal && !editingMockId) {
+        sessionStorage.setItem(MOCK_MODAL_OPEN_KEY, '1');
+        sessionStorage.setItem(
+          MOCK_DRAFT_KEY,
+          JSON.stringify({
+            mockTitle,
+            mockDate,
+            mockType,
+            mockDurationStr,
+            mockTimeTakenStr,
+            mockMaxScoreStr,
+            mockTotalQuestionsStr,
+            mockNotes,
+            phyForm,
+            chemForm,
+            mathForm,
+          })
+        );
+      } else {
+        sessionStorage.removeItem(MOCK_MODAL_OPEN_KEY);
+      }
+    } catch {}
+  }, [
+    showAddMockModal,
+    editingMockId,
+    mockTitle,
+    mockDate,
+    mockType,
+    mockDurationStr,
+    mockTimeTakenStr,
+    mockMaxScoreStr,
+    mockTotalQuestionsStr,
+    mockNotes,
+    phyForm,
+    chemForm,
+    mathForm,
+  ]);
 
   // Error Log Form State
   const [errorSubject, setErrorSubject] = useState<Subject>('Physics');
@@ -218,20 +311,42 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
     }
   }, [errorSubject, errorChapterId, sortedChapters]);
 
+  const clearMockDraft = () => {
+    try {
+      sessionStorage.removeItem(MOCK_DRAFT_KEY);
+      sessionStorage.removeItem(MOCK_MODAL_OPEN_KEY);
+    } catch {}
+  };
+
   const openAddMockModal = () => {
     setEditingMockId(null);
-    setMockTitle('JEE Main Full Syllabus Mock');
-    setMockDate(getTodayLocalDateString());
-    setMockType('Full 300M Test');
-    setMockDurationStr('180');
-    setMockTimeTakenStr('');
-    setMockMaxScoreStr('300');
-    setMockTotalQuestionsStr('75');
-    setMockNotes('');
+    const existing = loadMockDraft();
+    if (existing) {
+      setMockTitle(existing.mockTitle ?? 'JEE Main Full Syllabus Mock');
+      setMockDate(existing.mockDate ?? getTodayLocalDateString());
+      setMockType(existing.mockType ?? 'Full 300M Test');
+      setMockDurationStr(existing.mockDurationStr ?? '180');
+      setMockTimeTakenStr(existing.mockTimeTakenStr ?? '');
+      setMockMaxScoreStr(existing.mockMaxScoreStr ?? '300');
+      setMockTotalQuestionsStr(existing.mockTotalQuestionsStr ?? '75');
+      setMockNotes(existing.mockNotes ?? '');
+      setPhyForm(existing.phyForm ?? FULL_PATTERN_SUBJECT_FORM);
+      setChemForm(existing.chemForm ?? FULL_PATTERN_SUBJECT_FORM);
+      setMathForm(existing.mathForm ?? FULL_PATTERN_SUBJECT_FORM);
+    } else {
+      setMockTitle('JEE Main Full Syllabus Mock');
+      setMockDate(getTodayLocalDateString());
+      setMockType('Full 300M Test');
+      setMockDurationStr('180');
+      setMockTimeTakenStr('');
+      setMockMaxScoreStr('300');
+      setMockTotalQuestionsStr('75');
+      setMockNotes('');
+      setPhyForm(FULL_PATTERN_SUBJECT_FORM);
+      setChemForm(FULL_PATTERN_SUBJECT_FORM);
+      setMathForm(FULL_PATTERN_SUBJECT_FORM);
+    }
     setMockError(null);
-    setPhyForm(FULL_PATTERN_SUBJECT_FORM);
-    setChemForm(FULL_PATTERN_SUBJECT_FORM);
-    setMathForm(FULL_PATTERN_SUBJECT_FORM);
     setShowAddMockModal(true);
   };
 
@@ -479,9 +594,17 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
     if (editingMockId) {
       onUpdateMockTest(editingMockId, payload);
     } else {
+      clearMockDraft();
       onAddMockTest(payload);
     }
 
+    setShowAddMockModal(false);
+  };
+
+  const handleDiscardMockModal = () => {
+    if (!editingMockId) {
+      clearMockDraft();
+    }
     setShowAddMockModal(false);
   };
 
@@ -574,8 +697,8 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
 
         {/* Hairline KPI Strip for Mock Tests */}
         {activeSubTab === 'mockTests' && mockTests.length > 0 && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08]">
-            <div className="p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0">
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08] lg:divide-x divide-white/[0.08]">
+            <div className="p-3.5 sm:p-4 border-r border-b lg:border-r-0 lg:border-b-0 border-white/[0.08]">
               <span className="text-xs text-slate-400 block">Average Score</span>
               <div className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums mt-0.5">
                 {mockKpis.avgPercent}%
@@ -585,7 +708,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               </span>
             </div>
 
-            <div className="p-3.5 sm:p-4">
+            <div className="p-3.5 sm:p-4 border-b lg:border-b-0 border-white/[0.08]">
               <span className="text-xs text-slate-400 block">Personal Best</span>
               <div className="text-xl sm:text-2xl font-bold text-cyan-400 font-mono tabular-nums mt-0.5">
                 {mockKpis.bestScore}
@@ -596,7 +719,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               </span>
             </div>
 
-            <div className="p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0">
+            <div className="p-3.5 sm:p-4 border-r lg:border-r-0 border-white/[0.08]">
               <span className="text-xs text-slate-400 block">Mean Accuracy</span>
               <div className="text-xl sm:text-2xl font-bold text-emerald-400 font-mono tabular-nums mt-0.5">
                 {mockKpis.avgAccuracy}%
@@ -996,7 +1119,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 lg:divide-x divide-white/[0.08]">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 lg:divide-x divide-white/[0.08]">
               {(
                 [
                   { type: 'Conceptual Error', color: 'text-rose-300' },
@@ -1008,9 +1131,11 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               ).map(({ type, color }, idx) => (
                 <div
                   key={type}
-                  className={`p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0 ${
-                    idx === 4 ? 'col-span-2 sm:col-span-1 border-r-0' : ''
-                  }`}
+                  className={`p-3.5 sm:p-4 border-white/[0.08] lg:border-b-0 lg:border-r-0 ${
+                    idx < 4 ? 'border-b' : ''
+                  } ${idx === 3 ? 'sm:border-b-0' : ''} ${
+                    idx % 2 === 0 && idx < 4 ? 'border-r sm:border-r-0' : ''
+                  } ${idx === 4 ? 'col-span-2 sm:col-span-1' : ''}`}
                 >
                   <div className={`text-xs font-medium truncate ${color}`}>{type}</div>
                   <div className="text-lg sm:text-xl font-bold text-white font-mono tabular-nums mt-0.5">
@@ -1201,7 +1326,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddMockModal(false)}
+                onClick={handleDiscardMockModal}
                 aria-label="Close modal"
                 className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
               >
@@ -1279,12 +1404,12 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                     inputMode="numeric"
                     value={mockDurationStr}
                     onChange={(e) => setMockDurationStr(e.target.value)}
-                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                    className={`w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1">
+                  <label className="text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1">
                     <Clock className="w-3 h-3 text-cyan-400" />
                     <span>Time Taken (m)</span>
                   </label>
@@ -1298,7 +1423,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                     placeholder={
                       liveSubjectTimeSum > 0 ? `${liveSubjectTimeSum} (sum)` : 'Optional'
                     }
-                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                    className={`w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                   />
                 </div>
 
@@ -1313,7 +1438,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                     inputMode="numeric"
                     value={mockMaxScoreStr}
                     onChange={(e) => setMockMaxScoreStr(e.target.value)}
-                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                    className={`w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                   />
                 </div>
 
@@ -1331,7 +1456,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                     placeholder={
                       liveSubjectTotalQsSum > 0 ? `${liveSubjectTotalQsSum} (sum)` : 'Optional'
                     }
-                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                    className={`w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                   />
                 </div>
               </div>
@@ -1396,7 +1521,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                             updateSubjectForm(setter, 'totalQuestions', e.target.value)
                           }
                           placeholder="—"
-                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-slate-200 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                          className={`w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-slate-200 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500 ${NUMBER_INPUT_NO_SPIN}`}
                         />
                       </div>
 
@@ -1410,7 +1535,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                           value={form.attempted}
                           onChange={(e) => updateSubjectForm(setter, 'attempted', e.target.value)}
                           placeholder="0"
-                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.12] rounded-lg px-2 text-center text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                          className={`w-full min-h-[38px] bg-[#0c1220] border border-white/[0.12] rounded-lg px-2 text-center text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500 ${NUMBER_INPUT_NO_SPIN}`}
                         />
                       </div>
 
@@ -1426,7 +1551,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                           value={form.correct}
                           onChange={(e) => updateSubjectForm(setter, 'correct', e.target.value)}
                           placeholder="0"
-                          className="w-full min-h-[38px] bg-[#0c1220] border border-emerald-500/25 rounded-lg px-2 text-center text-emerald-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          className={`w-full min-h-[38px] bg-[#0c1220] border border-emerald-500/25 rounded-lg px-2 text-center text-emerald-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500 ${NUMBER_INPUT_NO_SPIN}`}
                         />
                       </div>
 
@@ -1440,7 +1565,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                           value={form.wrong}
                           onChange={(e) => updateSubjectForm(setter, 'wrong', e.target.value)}
                           placeholder="0"
-                          className="w-full min-h-[38px] bg-[#0c1220] border border-rose-500/25 rounded-lg px-2 text-center text-rose-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                          className={`w-full min-h-[38px] bg-[#0c1220] border border-rose-500/25 rounded-lg px-2 text-center text-rose-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                         />
                       </div>
 
@@ -1456,7 +1581,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                             updateSubjectForm(setter, 'timeMinutes', e.target.value)
                           }
                           placeholder="opt"
-                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-cyan-200 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                          className={`w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-cyan-200 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500 ${NUMBER_INPUT_NO_SPIN}`}
                         />
                       </div>
 
@@ -1473,7 +1598,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                           onChange={(e) =>
                             updateSubjectForm(setter, 'guessCorrect', e.target.value)
                           }
-                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-amber-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500"
+                          className={`w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-amber-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500 ${NUMBER_INPUT_NO_SPIN}`}
                         />
                       </div>
                     </div>
@@ -1529,7 +1654,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
                 <button
                   type="button"
-                  onClick={() => setShowAddMockModal(false)}
+                  onClick={handleDiscardMockModal}
                   className="min-h-[44px] sm:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/[0.05] rounded-xl transition-colors"
                 >
                   Cancel

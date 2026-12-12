@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, AlertCircle, Calculator, Clock } from 'lucide-react';
 import { Chapter, PracticeSession, Subject } from '../types/jee';
 import {
@@ -23,6 +23,43 @@ interface PracticeLoggerModalProps {
 
 const SET_SIZE_PRESETS = [10, 15, 20, 25, 30];
 const TIME_PRESETS = [15, 30, 45, 60, 90];
+const PRACTICE_DRAFT_KEY = 'jee_practice_logger_draft_v1';
+const NUMBER_INPUT_NO_SPIN =
+  '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none';
+
+interface PracticeDraft {
+  selectedSubject: Subject;
+  selectedChapterId: string;
+  practiceType: 'PYQ Practice' | 'Basic Practice';
+  source: string;
+  date: string;
+  totalQuestionsStr: string;
+  durationMinutesStr: string;
+  attemptedStr: string;
+  correctStr: string;
+  wrongStr: string;
+  guessedCorrectStr: string;
+  guessedWrongStr: string;
+  notes: string;
+}
+
+function loadPracticeDraft(): PracticeDraft | null {
+  try {
+    const raw = sessionStorage.getItem(PRACTICE_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PracticeDraft;
+    if (parsed && typeof parsed === 'object' && parsed.selectedSubject) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+function clearPracticeDraft() {
+  try {
+    sessionStorage.removeItem(PRACTICE_DRAFT_KEY);
+  } catch {}
+}
 
 export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
   isOpen,
@@ -55,13 +92,37 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
     () => [...chapters].sort(compareChaptersCanonical),
     [chapters]
   );
+  const sortedChaptersRef = useRef(sortedChapters);
+  sortedChaptersRef.current = sortedChapters;
 
-  // Reset or hydrate form whenever modal opens
+  const wasOpenRef = useRef(false);
+  const lastEditingIdRef = useRef<string | null>(null);
+  const draftHydratedRef = useRef(false);
+
+  // Only initialize when transitioning closed -> open (or switching edited session),
+  // NEVER when chapters array updates in the background (e.g. cloud sync on tab focus).
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      lastEditingIdRef.current = null;
+      draftHydratedRef.current = false;
+      return;
+    }
+
+    const currentEditingId = editingSession?.id || null;
+    const justOpened = !wasOpenRef.current;
+    const editingTargetChanged = currentEditingId !== lastEditingIdRef.current;
+
+    if (!justOpened && !editingTargetChanged) {
+      return;
+    }
+
+    wasOpenRef.current = true;
+    lastEditingIdRef.current = currentEditingId;
     setErrorMessage(null);
 
     if (editingSession) {
+      draftHydratedRef.current = false;
       setSelectedSubject(editingSession.subject);
       setSelectedChapterId(editingSession.chapterId);
       setPracticeType(editingSession.type);
@@ -86,6 +147,36 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
       return;
     }
 
+    const available = sortedChaptersRef.current;
+    const existingDraft = loadPracticeDraft();
+    if (existingDraft) {
+      setSelectedSubject(existingDraft.selectedSubject);
+      if (defaultChapterId) {
+        const foundDefault = available.find((c) => c.id === defaultChapterId);
+        if (foundDefault) {
+          setSelectedSubject(foundDefault.subject);
+          setSelectedChapterId(foundDefault.id);
+        } else {
+          setSelectedChapterId(existingDraft.selectedChapterId);
+        }
+      } else {
+        setSelectedChapterId(existingDraft.selectedChapterId);
+      }
+      setPracticeType(existingDraft.practiceType || 'PYQ Practice');
+      setSource(existingDraft.source ?? 'JEE Main PYQs');
+      setDate(existingDraft.date || getTodayLocalDateString());
+      setTotalQuestionsStr(existingDraft.totalQuestionsStr || '');
+      setDurationMinutesStr(existingDraft.durationMinutesStr || '');
+      setAttemptedStr(existingDraft.attemptedStr || '');
+      setCorrectStr(existingDraft.correctStr || '');
+      setWrongStr(existingDraft.wrongStr || '');
+      setGuessedCorrectStr(existingDraft.guessedCorrectStr || '0');
+      setGuessedWrongStr(existingDraft.guessedWrongStr || '0');
+      setNotes(existingDraft.notes || '');
+      draftHydratedRef.current = true;
+      return;
+    }
+
     setPracticeType('PYQ Practice');
     setSource('JEE Main PYQs');
     setDate(getTodayLocalDateString());
@@ -99,20 +190,61 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
     setNotes('');
 
     if (defaultChapterId) {
-      const found = sortedChapters.find((c) => c.id === defaultChapterId);
+      const found = available.find((c) => c.id === defaultChapterId);
       if (found) {
         setSelectedSubject(found.subject);
         setSelectedChapterId(found.id);
+        draftHydratedRef.current = true;
         return;
       }
     }
 
-    const firstPhysics = sortedChapters.find((c) => c.subject === 'Physics') || sortedChapters[0];
+    const firstPhysics = available.find((c) => c.subject === 'Physics') || available[0];
     if (firstPhysics) {
       setSelectedSubject(firstPhysics.subject);
       setSelectedChapterId(firstPhysics.id);
     }
-  }, [isOpen, defaultChapterId, editingSession, sortedChapters]);
+    draftHydratedRef.current = true;
+  }, [isOpen, defaultChapterId, editingSession]);
+
+  // Persist in-progress new session draft so switching tabs or browser reloads never loses typed inputs
+  useEffect(() => {
+    if (!isOpen || editingSession || !draftHydratedRef.current) return;
+    try {
+      const draft: PracticeDraft = {
+        selectedSubject,
+        selectedChapterId,
+        practiceType,
+        source,
+        date,
+        totalQuestionsStr,
+        durationMinutesStr,
+        attemptedStr,
+        correctStr,
+        wrongStr,
+        guessedCorrectStr,
+        guessedWrongStr,
+        notes,
+      };
+      sessionStorage.setItem(PRACTICE_DRAFT_KEY, JSON.stringify(draft));
+    } catch {}
+  }, [
+    isOpen,
+    editingSession,
+    selectedSubject,
+    selectedChapterId,
+    practiceType,
+    source,
+    date,
+    totalQuestionsStr,
+    durationMinutesStr,
+    attemptedStr,
+    correctStr,
+    wrongStr,
+    guessedCorrectStr,
+    guessedWrongStr,
+    notes,
+  ]);
 
   // Close on Escape key
   useEffect(() => {
@@ -303,7 +435,17 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
       notes: notes.trim(),
     };
 
+    if (!editingSession) {
+      clearPracticeDraft();
+    }
     onSaveSession(payload, editingSession?.id);
+    onClose();
+  };
+
+  const handleDiscardAndClose = () => {
+    if (!editingSession) {
+      clearPracticeDraft();
+    }
     onClose();
   };
 
@@ -337,7 +479,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleDiscardAndClose}
             aria-label="Close modal"
             className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors shrink-0"
           >
@@ -466,7 +608,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                 value={totalQuestionsStr}
                 onChange={(e) => setTotalQuestionsStr(e.target.value)}
                 placeholder="Leave blank if open practice"
-                className={`w-full min-h-[42px] bg-[#080c14] border rounded-xl px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-1 ${
+                className={`w-full min-h-[42px] bg-[#080c14] border rounded-xl px-3 py-2 text-sm font-mono tabular-nums focus:outline-none focus:ring-1 ${NUMBER_INPUT_NO_SPIN} ${
                   totalQuestionsStr.trim() !== '' &&
                   attemptedVal > 0 &&
                   (totalQuestionsVal === null || totalQuestionsVal < attemptedVal)
@@ -518,7 +660,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                 value={durationMinutesStr}
                 onChange={(e) => setDurationMinutesStr(e.target.value)}
                 placeholder="e.g. 25 (leave blank if untimed)"
-                className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.1] rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                className={`w-full min-h-[42px] bg-[#080c14] border border-white/[0.1] rounded-xl px-3 py-2 text-sm font-mono tabular-nums text-white focus:outline-none focus:ring-1 focus:ring-cyan-500 ${NUMBER_INPUT_NO_SPIN}`}
               />
               <div className="flex flex-wrap gap-1.5">
                 {TIME_PRESETS.map((mins) => (
@@ -559,7 +701,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                   value={attemptedStr}
                   onChange={(e) => handleAttemptedChange(e.target.value)}
                   placeholder="0"
-                  className="w-full min-h-[46px] bg-[#080c14] border border-white/[0.12] rounded-xl px-2 text-center text-lg font-bold font-mono tabular-nums text-white focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                  className={`w-full min-h-[46px] bg-[#080c14] border border-white/[0.12] rounded-xl px-2 text-center text-lg font-bold font-mono tabular-nums text-white focus:outline-none focus:ring-1 focus:ring-cyan-500 ${NUMBER_INPUT_NO_SPIN}`}
                 />
               </div>
 
@@ -573,7 +715,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                   value={correctStr}
                   onChange={(e) => handleCorrectChange(e.target.value)}
                   placeholder="0"
-                  className="w-full min-h-[46px] bg-[#080c14] border border-emerald-500/30 rounded-xl px-2 text-center text-lg font-bold font-mono tabular-nums text-emerald-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className={`w-full min-h-[46px] bg-[#080c14] border border-emerald-500/30 rounded-xl px-2 text-center text-lg font-bold font-mono tabular-nums text-emerald-300 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${NUMBER_INPUT_NO_SPIN}`}
                 />
               </div>
 
@@ -587,7 +729,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                   value={wrongStr}
                   onChange={(e) => handleWrongChange(e.target.value)}
                   placeholder="0"
-                  className="w-full min-h-[46px] bg-[#080c14] border border-rose-500/30 rounded-xl px-2 text-center text-lg font-bold font-mono tabular-nums text-rose-300 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  className={`w-full min-h-[46px] bg-[#080c14] border border-rose-500/30 rounded-xl px-2 text-center text-lg font-bold font-mono tabular-nums text-rose-300 focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                 />
               </div>
             </div>
@@ -606,7 +748,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                   inputMode="numeric"
                   value={guessedCorrectStr}
                   onChange={(e) => setGuessedCorrectStr(e.target.value)}
-                  className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-sm font-mono tabular-nums text-emerald-300 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className={`w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-sm font-mono tabular-nums text-emerald-300 focus:outline-none focus:ring-1 focus:ring-emerald-500 ${NUMBER_INPUT_NO_SPIN}`}
                 />
               </div>
 
@@ -622,7 +764,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
                   inputMode="numeric"
                   value={guessedWrongStr}
                   onChange={(e) => setGuessedWrongStr(e.target.value)}
-                  className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-sm font-mono tabular-nums text-rose-300 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  className={`w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-sm font-mono tabular-nums text-rose-300 focus:outline-none focus:ring-1 focus:ring-rose-500 ${NUMBER_INPUT_NO_SPIN}`}
                 />
               </div>
             </div>
@@ -698,7 +840,7 @@ export const PracticeLoggerModal: React.FC<PracticeLoggerModalProps> = ({
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleDiscardAndClose}
               className="min-h-[44px] sm:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white rounded-xl hover:bg-white/[0.05] transition-colors"
             >
               Cancel

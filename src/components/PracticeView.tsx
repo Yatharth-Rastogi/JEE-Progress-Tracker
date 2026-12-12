@@ -115,8 +115,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         </div>
 
         {/* Hairline-divided 4-metric KPI strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08]">
-          <div className="p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0">
+        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08] lg:divide-x divide-white/[0.08]">
+          <div className="p-3.5 sm:p-4 border-r border-b lg:border-r-0 lg:border-b-0 border-white/[0.08]">
             <span className="text-xs text-slate-400 block">Questions Attempted</span>
             <div className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums mt-0.5">
               {totalAttempted}
@@ -128,7 +128,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </span>
           </div>
 
-          <div className="p-3.5 sm:p-4">
+          <div className="p-3.5 sm:p-4 border-b lg:border-b-0 border-white/[0.08]">
             <span className="text-xs text-slate-400 block">Attempt Accuracy</span>
             <div className="text-xl sm:text-2xl font-bold text-cyan-400 font-mono tabular-nums mt-0.5">
               {avgAccuracy}%
@@ -138,7 +138,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </span>
           </div>
 
-          <div className="p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0">
+          <div className="p-3.5 sm:p-4 border-r lg:border-r-0 border-white/[0.08]">
             <span className="text-xs text-slate-400 block">Genuine Solves</span>
             <div className="text-xl sm:text-2xl font-bold text-emerald-400 font-mono tabular-nums mt-0.5">
               {totalGenuine}
