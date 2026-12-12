@@ -33,6 +33,7 @@ export const CURATED_CHAPTER_VIDEOS: Record<string, CuratedVideo> = {
     url: 'https://www.youtube.com/live/LvDEO27plw0',
     title: 'MANZIL Batch - Complete VECTORS in 1 Shot | Day 1',
     channel: 'PW Manzil (JEE Wallah)',
+    durationEstimate: '4h 43m',
     badge: 'PW Manzil',
     searchQuery: 'MANZIL Batch Complete VECTORS in 1 Shot JEE Physics',
   },

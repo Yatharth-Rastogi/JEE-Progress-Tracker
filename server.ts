@@ -92,6 +92,31 @@ function formatStatusAsMarkdown(data: any): string {
     lines.push('');
   }
 
+  if (data?.priorityFocus?.activeStudyRoomChapter) {
+    const a = data.priorityFocus.activeStudyRoomChapter;
+    const durLabel = a.videoDuration || a.videoDurationFormatted || 'N/A';
+    const remText = typeof a.videoRemainingMinutes === 'number' ? ` (~${a.videoRemainingMinutes}m left)` : '';
+    const linkText = a.videoUrl ? ` | Video: ${a.videoUrl}` : '';
+    lines.push('## Active Study Room Chapter');
+    lines.push(
+      `- [${a.subject}] ${a.name} — Theory ${a.theoryPercent}% | Watched ${a.videoCurrentTimeFormatted || '00:00'} / ${durLabel}${remText}${linkText}`
+    );
+    lines.push('');
+  }
+
+  if (data?.priorityFocus?.inProgressLectures?.length) {
+    lines.push('## In-Progress Lectures');
+    for (const ch of data.priorityFocus.inProgressLectures) {
+      const durLabel = ch.videoDuration || ch.videoDurationFormatted || 'N/A';
+      const remText = typeof ch.videoRemainingMinutes === 'number' ? ` (~${ch.videoRemainingMinutes}m left)` : '';
+      const linkText = ch.videoUrl ? ` | Video: ${ch.videoUrl}` : '';
+      lines.push(
+        `- [${ch.subject}] ${ch.name} — Theory ${ch.theoryPercent}% | Watched ${ch.videoCurrentTimeFormatted || '00:00'} / ${durLabel}${remText}${linkText}`
+      );
+    }
+    lines.push('');
+  }
+
   if (data?.priorityFocus?.dueForRevision?.length) {
     lines.push('## Chapters Due for Revision');
     for (const ch of data.priorityFocus.dueForRevision.slice(0, 10)) {
@@ -145,6 +170,18 @@ function formatStatusAsMarkdown(data: any): string {
       for (const e of data.errorLogSummary.unresolvedItems.slice(0, 8)) {
         lines.push(`- [${e.subject} · ${e.chapterName}] (${e.errorType}) ${e.correctConcept} -> Action: ${e.actionItem}`);
       }
+    }
+    lines.push('');
+  }
+
+  if (Array.isArray(data?.allChaptersCompact) && data.allChaptersCompact.length > 0) {
+    lines.push('## All Chapters (Progress & One-Shot Videos)');
+    for (const ch of data.allChaptersCompact) {
+      const durText = ch.videoDuration ? ` (${ch.videoDuration})` : '';
+      const linkText = ch.videoUrl ? ` | Video${durText}: ${ch.videoUrl}` : '';
+      lines.push(
+        `- [${ch.subject}] ${ch.name} (${ch.priority}) — Theory ${ch.theoryPercent}%, PYQs ${ch.pyqAttempted} (${ch.pyqAccuracyPercent}% acc), Mastery ${ch.masteryPercent}% (${ch.weaknessLevel})${linkText}`
+      );
     }
     lines.push('');
   }

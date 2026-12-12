@@ -1,5 +1,10 @@
 import { AppState, Chapter, Subject } from '../types/jee';
 import {
+  extractYouTubeVideoId as getCuratedVideoId,
+  getCuratedVideo,
+  getValidVideoUrlForChapter,
+} from '../data/curatedVideos';
+import {
   calculateMasteryPercent,
   calculateWeaknessLevel,
   compareChaptersCanonical,
@@ -40,12 +45,75 @@ export function generateAgentApiToken(): string {
   return `jee_${base64Url}`;
 }
 
+function parseDurationEstimateMinutes(estimate?: string): number | null {
+  if (!estimate) return null;
+  const hoursMatch = estimate.match(/(\d+)\s*h/i);
+  const minsMatch = estimate.match(/(\d+)\s*m/i);
+  const hours = hoursMatch ? parseInt(hoursMatch[1], 10) : 0;
+  const mins = minsMatch ? parseInt(minsMatch[1], 10) : 0;
+  const total = hours * 60 + mins;
+  return total > 0 ? total : null;
+}
+
+function resolveChapterVideoMeta(ch: Chapter) {
+  const curated = getCuratedVideo(ch.id);
+  const trimmedUrl = ch.videoUrl?.trim();
+  const videoUrl = trimmedUrl || getValidVideoUrlForChapter(ch.id, ch.videoUrl);
+  const resolvedVideoId = getCuratedVideoId(videoUrl);
+
+  let matchedEstimate: string | undefined;
+  if (resolvedVideoId && resolvedVideoId === curated.videoId) {
+    matchedEstimate = curated.durationEstimate;
+  } else if (resolvedVideoId && Array.isArray(curated.alternatives)) {
+    matchedEstimate = curated.alternatives.find((alt) => alt.videoId === resolvedVideoId)?.durationEstimate;
+  }
+
+  const playerDurationSec =
+    typeof ch.videoDuration === 'number' && !isNaN(ch.videoDuration) && ch.videoDuration > 0
+      ? Math.round(ch.videoDuration)
+      : 0;
+  const watchedSec =
+    typeof ch.videoCurrentTime === 'number' && !isNaN(ch.videoCurrentTime) && ch.videoCurrentTime > 0
+      ? Math.round(ch.videoCurrentTime)
+      : 0;
+
+  const videoDurationSource: 'player' | 'estimate' | null =
+    playerDurationSec > 0 ? 'player' : matchedEstimate ? 'estimate' : null;
+  const videoDuration =
+    playerDurationSec > 0
+      ? formatSeconds(playerDurationSec)
+      : matchedEstimate
+      ? `~${matchedEstimate}`
+      : null;
+  const videoDurationMinutes =
+    playerDurationSec > 0
+      ? Math.max(1, Math.round(playerDurationSec / 60))
+      : parseDurationEstimateMinutes(matchedEstimate);
+  const videoWatchedMinutes = watchedSec > 0 ? Math.round(watchedSec / 60) : 0;
+  const videoRemainingMinutes =
+    videoDurationMinutes !== null
+      ? Math.max(0, videoDurationMinutes - videoWatchedMinutes)
+      : null;
+
+  return {
+    videoUrl,
+    videoDuration,
+    videoDurationFormatted: playerDurationSec > 0 ? formatSeconds(playerDurationSec) : videoDuration || '00:00',
+    videoDurationMinutes,
+    videoDurationSource,
+    videoCurrentTimeFormatted: formatSeconds(watchedSec),
+    videoWatchedMinutes,
+    videoRemainingMinutes,
+  };
+}
+
 function summarizeChapterCompact(ch: Chapter) {
   const pyqAccuracyPercent = getPyqAccuracy(ch);
   const basicAccuracyPercent = getBasicAccuracy(ch);
   const masteryPercent = calculateMasteryPercent(ch);
   const weaknessLevel = calculateWeaknessLevel(ch);
   const revisionsDone = [ch.revision1, ch.revision2, ch.revision3].filter(Boolean).length;
+  const videoMeta = resolveChapterVideoMeta(ch);
 
   return {
     id: ch.id,
@@ -58,6 +126,11 @@ function summarizeChapterCompact(ch: Chapter) {
     avgQsPerShift: ch.avgQsPerShift || null,
     theoryStatus: ch.theoryStatus,
     theoryPercent: ch.theoryPercent || 0,
+    videoUrl: videoMeta.videoUrl,
+    videoDuration: videoMeta.videoDuration,
+    videoDurationMinutes: videoMeta.videoDurationMinutes,
+    videoDurationSource: videoMeta.videoDurationSource,
+    videoWatchedMinutes: videoMeta.videoWatchedMinutes,
     basicAttempted: ch.basicAttempted || 0,
     basicAccuracyPercent,
     pyqAttempted: ch.pyqAttempted || 0,
@@ -163,29 +236,44 @@ export function buildAgentStatusSnapshot(
     .slice(0, 15);
 
   const inProgressLectures = chapters
-    .filter((c) => (c.theoryPercent || 0) > 0 && (c.theoryPercent || 0) < 98)
-    .map((c) => ({
-      id: c.id,
-      subject: c.subject,
-      name: c.name,
-      theoryPercent: c.theoryPercent || 0,
-      videoCurrentTimeFormatted: formatSeconds(c.videoCurrentTime || 0),
-      videoDurationFormatted: formatSeconds(c.videoDuration || 0),
-    }))
-    .slice(0, 12);
+    .filter((c) => ((c.theoryPercent || 0) > 0 || (c.videoCurrentTime || 0) > 0) && (c.theoryPercent || 0) < 98)
+    .map((c) => {
+      const videoMeta = resolveChapterVideoMeta(c);
+      return {
+        id: c.id,
+        subject: c.subject,
+        name: c.name,
+        theoryPercent: c.theoryPercent || 0,
+        videoUrl: videoMeta.videoUrl,
+        videoCurrentTimeFormatted: videoMeta.videoCurrentTimeFormatted,
+        videoDurationFormatted: videoMeta.videoDurationFormatted,
+        videoDuration: videoMeta.videoDuration,
+        videoDurationMinutes: videoMeta.videoDurationMinutes,
+        videoDurationSource: videoMeta.videoDurationSource,
+        videoRemainingMinutes: videoMeta.videoRemainingMinutes,
+      };
+    })
+    .slice(0, 20);
 
   const activeCh =
     chapters.find((c) => c.id === state.activeChapterIdForStudyRoom) || chapters[0] || null;
-  const activeStudyRoomChapter = activeCh
-    ? {
-        id: activeCh.id,
-        subject: activeCh.subject,
-        name: activeCh.name,
-        theoryPercent: activeCh.theoryPercent || 0,
-        videoCurrentTimeFormatted: formatSeconds(activeCh.videoCurrentTime || 0),
-        videoDurationFormatted: formatSeconds(activeCh.videoDuration || 0),
-      }
-    : null;
+  const activeVideoMeta = activeCh ? resolveChapterVideoMeta(activeCh) : null;
+  const activeStudyRoomChapter =
+    activeCh && activeVideoMeta
+      ? {
+          id: activeCh.id,
+          subject: activeCh.subject,
+          name: activeCh.name,
+          theoryPercent: activeCh.theoryPercent || 0,
+          videoUrl: activeVideoMeta.videoUrl,
+          videoCurrentTimeFormatted: activeVideoMeta.videoCurrentTimeFormatted,
+          videoDurationFormatted: activeVideoMeta.videoDurationFormatted,
+          videoDuration: activeVideoMeta.videoDuration,
+          videoDurationMinutes: activeVideoMeta.videoDurationMinutes,
+          videoDurationSource: activeVideoMeta.videoDurationSource,
+          videoRemainingMinutes: activeVideoMeta.videoRemainingMinutes,
+        }
+      : null;
 
   const recentPracticeSessions = (state.practiceSessions || []).slice(0, 12).map((s) => {
     const setSizeTracked =
@@ -377,6 +465,14 @@ export function buildAgentStatusSnapshot(
   let serialized = safeJsonStringify(payload);
   if (serialized.length > 360000 && payload.studyNotesAndBookmarks) {
     delete payload.studyNotesAndBookmarks;
+    serialized = safeJsonStringify(payload);
+  }
+  if (serialized.length > 360000) {
+    payload.allChaptersCompact = compactChapters.map(({ videoUrl: _u, videoDurationSource: _s, ...rest }) => ({
+      ...rest,
+      videoUrl: '',
+      videoDurationSource: null,
+    }));
     serialized = safeJsonStringify(payload);
   }
   return serialized;

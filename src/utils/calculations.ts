@@ -202,30 +202,62 @@ export function formatQuestionPace(durationMinutes?: number | null, attempted?: 
  * Safely stringifies an object without throwing TypeError: Converting circular structure to JSON.
  * Ignores circular references and DOM nodes/React fibers.
  */
+function isDomOrFiberNode(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (
+    typeof window !== 'undefined' &&
+    (value instanceof Element || value instanceof Node || value instanceof Window)
+  ) {
+    return true;
+  }
+  return 'nodeType' in value || 'stateNode' in value;
+}
+
+function sanitizeForJson(value: unknown, ancestors: WeakSet<object>): unknown {
+  if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') {
+    return value;
+  }
+  if (typeof value === 'bigint') {
+    return value.toString();
+  }
+  if (typeof value !== 'object') {
+    return undefined;
+  }
+  if (isDomOrFiberNode(value)) {
+    return undefined;
+  }
+  if (ancestors.has(value)) {
+    return undefined;
+  }
+  const maybeToJson = (value as { toJSON?: () => unknown }).toJSON;
+  if (typeof maybeToJson === 'function') {
+    return maybeToJson.call(value);
+  }
+
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => {
+        const sanitized = sanitizeForJson(item, ancestors);
+        return sanitized === undefined ? null : sanitized;
+      });
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const sanitized = sanitizeForJson(v, ancestors);
+      if (sanitized !== undefined) {
+        out[k] = sanitized;
+      }
+    }
+    return out;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 export function safeJsonStringify(obj: any, indent?: number): string {
-  const seen = new WeakSet();
-  return JSON.stringify(
-    obj,
-    (_key, value) => {
-      if (
-        typeof window !== 'undefined' &&
-        (value instanceof Element ||
-          value instanceof Node ||
-          value instanceof Window ||
-          (value && typeof value === 'object' && ('nodeType' in value || 'stateNode' in value)))
-      ) {
-        return undefined;
-      }
-      if (typeof value === 'object' && value !== null) {
-        if (seen.has(value)) {
-          return undefined;
-        }
-        seen.add(value);
-      }
-      return value;
-    },
-    indent
-  );
+  const sanitized = sanitizeForJson(obj, new WeakSet<object>());
+  return JSON.stringify(sanitized, null, indent);
 }
 
 /**
