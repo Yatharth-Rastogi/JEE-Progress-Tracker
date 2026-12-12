@@ -735,30 +735,49 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           ) : (
             <div className="space-y-2">
-              {practiceSessions.slice(0, 3).map((s) => (
-                <div
-                  key={s.id}
-                  className="p-2.5 sm:p-3 bg-white/[0.02] border border-white/[0.06] rounded-xl flex items-center justify-between gap-2 text-xs hover:border-white/15 transition-colors"
-                >
-                  <div className="space-y-0.5 min-w-0 flex-1">
-                    <div className="font-semibold text-white truncate">{s.chapterName}</div>
-                    <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                      {s.source} · <span className="font-mono text-slate-500 tabular-nums">{s.date}</span>
+              {practiceSessions.slice(0, 3).map((s) => {
+                const hasFixedSet =
+                  typeof s.totalQuestions === 'number' && s.totalQuestions >= s.attempted;
+                const sessionTotal = hasFixedSet ? s.totalQuestions! : null;
+                const skipped = sessionTotal !== null ? Math.max(0, sessionTotal - s.attempted) : null;
+                const maxScore = sessionTotal !== null ? sessionTotal * 4 : null;
+                const durationLabel =
+                  typeof s.durationMinutes === 'number' && s.durationMinutes > 0
+                    ? `${s.durationMinutes}m`
+                    : null;
+                return (
+                  <div
+                    key={s.id}
+                    className="p-2.5 sm:p-3 bg-white/[0.02] border border-white/[0.06] rounded-xl flex items-center justify-between gap-2 text-xs hover:border-white/15 transition-colors"
+                  >
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="font-semibold text-white truncate">{s.chapterName}</div>
+                      <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">
+                        {s.source} · <span className="font-mono text-slate-500 tabular-nums">{s.date}</span>
+                        {durationLabel && (
+                          <span className="font-mono text-cyan-400/90 tabular-nums"> · {durationLabel}</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="font-mono tabular-nums font-bold text-white text-[11px] sm:text-xs">
-                      {s.correct}/{s.attempted} ({s.accuracy}%)
-                    </div>
-                    <div className={`text-[10px] font-mono tabular-nums font-semibold ${
-                      s.score >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}>
-                      {s.score >= 0 ? `+${s.score}` : s.score} Marks
+                    <div className="text-right shrink-0">
+                      <div className="font-mono tabular-nums font-bold text-white text-[11px] sm:text-xs">
+                        {s.correct}/{s.attempted} ({s.accuracy}%)
+                        {sessionTotal !== null && (
+                          <span className="text-slate-400 font-normal ml-1">· {s.attempted}/{sessionTotal} att</span>
+                        )}
+                      </div>
+                      <div className={`text-[10px] font-mono tabular-nums font-semibold ${
+                        s.score >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}>
+                        {s.score >= 0 ? `+${s.score}` : s.score}
+                        {maxScore !== null ? `/${maxScore}` : ''} Marks
+                        {skipped !== null && skipped > 0 ? ` · ${skipped} skipped` : ''}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -784,28 +803,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           ) : (
             <div className="space-y-2">
-              {mockTests.slice(0, 3).map((m) => (
-                <div
-                  key={m.id}
-                  className="p-2.5 sm:p-3 bg-white/[0.02] border border-white/[0.06] rounded-xl flex items-center justify-between gap-2 text-xs hover:border-white/15 transition-colors"
-                >
-                  <div className="space-y-0.5 min-w-0 flex-1">
-                    <div className="font-semibold text-white truncate">{m.title}</div>
-                    <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">
-                      {m.testType} · <span className="font-mono text-slate-500 tabular-nums">{m.date}</span>
+              {mockTests.slice(0, 3).map((m) => {
+                const actualMins = m.timeTakenMinutes || m.durationMinutes;
+                return (
+                  <div
+                    key={m.id}
+                    className="p-2.5 sm:p-3 bg-white/[0.02] border border-white/[0.06] rounded-xl flex items-center justify-between gap-2 text-xs hover:border-white/15 transition-colors"
+                  >
+                    <div className="space-y-0.5 min-w-0 flex-1">
+                      <div className="font-semibold text-white truncate">{m.title}</div>
+                      <div className="text-[10px] sm:text-[11px] text-slate-400 truncate">
+                        {m.testType} · <span className="font-mono text-slate-500 tabular-nums">{m.date}</span>
+                        {actualMins > 0 && (
+                          <span className="font-mono text-slate-400 tabular-nums"> · {actualMins}m</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="font-mono tabular-nums font-bold text-cyan-400 text-sm">
-                      {m.totalScore} <span className="text-[10px] text-slate-500">/ {m.maxScore || 300}</span>
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-mono tabular-nums">
-                      {m.overallAccuracy}% acc
+                    <div className="text-right shrink-0">
+                      <div className="font-mono tabular-nums font-bold text-cyan-400 text-sm">
+                        {m.totalScore} <span className="text-[10px] text-slate-500">/ {m.maxScore || 300}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono tabular-nums">
+                        {m.overallAccuracy}% acc
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

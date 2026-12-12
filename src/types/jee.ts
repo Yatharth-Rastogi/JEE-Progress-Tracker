@@ -71,6 +71,8 @@ export interface PracticeSession {
   date: string;
   type: 'PYQ Practice' | 'Basic Practice';
   source: string; // e.g. "JEE Main 2024 Jan 27 S1", "Allen Module", "HC Verma"
+  totalQuestions?: number; // Optional total questions in the test/set (omitted if open-ended/untracked)
+  durationMinutes?: number; // Optional time spent on this session in minutes
   attempted: number;
   correct: number;
   wrong: number;
@@ -84,10 +86,13 @@ export interface PracticeSession {
 }
 
 export interface MockTestSubjectScore {
+  totalQuestions?: number; // Optional total questions in this subject section (e.g. 25)
   attempted: number;
   correct: number;
   wrong: number;
   guessCorrect: number;
+  guessWrong?: number;
+  timeMinutes?: number; // Optional time spent on this subject in minutes
   score: number;
 }
 
@@ -96,7 +101,9 @@ export interface MockTest {
   title: string;
   date: string;
   testType: 'Full 300M Test' | 'Part Test' | 'Subject Mock';
-  durationMinutes: number;
+  durationMinutes: number; // Allotted paper duration (e.g. 180 mins)
+  timeTakenMinutes?: number; // Actual time spent (if different or tracked)
+  totalQuestions?: number; // Total questions in the test paper (e.g. 75)
   physics: MockTestSubjectScore;
   chemistry: MockTestSubjectScore;
   maths: MockTestSubjectScore;

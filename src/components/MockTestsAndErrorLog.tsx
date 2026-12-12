@@ -1,13 +1,31 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Trophy, PlusCircle, AlertTriangle, CheckCircle2,
-  Trash2, Sparkles, PieChart,
-  TrendingUp, Check, X, AlertCircle
+  Trophy,
+  PlusCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Trash2,
+  Pencil,
+  PieChart,
+  TrendingUp,
+  Check,
+  X,
+  AlertCircle,
+  Clock,
 } from 'lucide-react';
-import { Chapter, MockTest, ErrorLogEntry, ErrorType, Subject } from '../types/jee';
+import {
+  Chapter,
+  MockTest,
+  MockTestSubjectScore,
+  ErrorLogEntry,
+  ErrorType,
+  Subject,
+} from '../types/jee';
 import {
   calculateJeeScore,
   compareChaptersCanonical,
+  formatDurationMinutes,
+  formatQuestionPace,
   getTodayLocalDateString,
 } from '../utils/calculations';
 
@@ -16,28 +34,65 @@ interface MockTestsAndErrorLogProps {
   mockTests: MockTest[];
   errorLogs: ErrorLogEntry[];
   onAddMockTest: (test: Omit<MockTest, 'id' | 'createdAt'>) => void;
+  onUpdateMockTest: (testId: string, test: Omit<MockTest, 'id' | 'createdAt'>) => void;
   onDeleteMockTest: (testId: string) => void;
   onAddErrorLog: (entry: Omit<ErrorLogEntry, 'id' | 'loggedAt'>) => void;
   onToggleErrorResolved: (entryId: string) => void;
   onDeleteErrorLog: (entryId: string) => void;
 }
 
-type SubjectMetricsState = {
-  attempted: number;
-  correct: number;
-  wrong: number;
-  guessCorrect: number;
+type SubjectFormState = {
+  totalQuestions: string;
+  attempted: string;
+  correct: string;
+  wrong: string;
+  guessCorrect: string;
+  timeMinutes: string;
 };
 
-const DEFAULT_PHY: SubjectMetricsState = { attempted: 20, correct: 16, wrong: 4, guessCorrect: 2 };
-const DEFAULT_CHEM: SubjectMetricsState = { attempted: 24, correct: 20, wrong: 4, guessCorrect: 2 };
-const DEFAULT_MATH: SubjectMetricsState = { attempted: 18, correct: 13, wrong: 5, guessCorrect: 1 };
+const EMPTY_SUBJECT_FORM: SubjectFormState = {
+  totalQuestions: '',
+  attempted: '',
+  correct: '',
+  wrong: '',
+  guessCorrect: '0',
+  timeMinutes: '',
+};
+
+const FULL_PATTERN_SUBJECT_FORM: SubjectFormState = {
+  totalQuestions: '25',
+  attempted: '',
+  correct: '',
+  wrong: '',
+  guessCorrect: '0',
+  timeMinutes: '',
+};
+
+function parseOptInt(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.floor(num);
+}
+
+function subjectToForm(s: MockTestSubjectScore): SubjectFormState {
+  return {
+    totalQuestions: typeof s.totalQuestions === 'number' ? String(s.totalQuestions) : '',
+    attempted: String(s.attempted),
+    correct: String(s.correct),
+    wrong: String(s.wrong),
+    guessCorrect: String(s.guessCorrect || 0),
+    timeMinutes: typeof s.timeMinutes === 'number' && s.timeMinutes > 0 ? String(s.timeMinutes) : '',
+  };
+}
 
 export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
   chapters,
   mockTests,
   errorLogs,
   onAddMockTest,
+  onUpdateMockTest,
   onDeleteMockTest,
   onAddErrorLog,
   onToggleErrorResolved,
@@ -48,23 +103,27 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
 
   // Modal states
   const [showAddMockModal, setShowAddMockModal] = useState(false);
+  const [editingMockId, setEditingMockId] = useState<string | null>(null);
   const [showAddErrorModal, setShowAddErrorModal] = useState(false);
 
-  // New Mock Test Form State
-  const [mockTitle, setMockTitle] = useState('JEE Main Full Syllabus Simulation');
+  // Mock Test Form State
+  const [mockTitle, setMockTitle] = useState('JEE Main Full Syllabus Mock');
   const [mockDate, setMockDate] = useState(getTodayLocalDateString());
-  const [mockType, setMockType] = useState<'Full 300M Test' | 'Part Test' | 'Subject Mock'>('Full 300M Test');
-  const [mockDuration, setMockDuration] = useState(180);
-  const [mockMaxScore, setMockMaxScore] = useState(300);
+  const [mockType, setMockType] = useState<'Full 300M Test' | 'Part Test' | 'Subject Mock'>(
+    'Full 300M Test'
+  );
+  const [mockDurationStr, setMockDurationStr] = useState('180');
+  const [mockTimeTakenStr, setMockTimeTakenStr] = useState('');
+  const [mockMaxScoreStr, setMockMaxScoreStr] = useState('300');
+  const [mockTotalQuestionsStr, setMockTotalQuestionsStr] = useState('75');
   const [mockNotes, setMockNotes] = useState('');
   const [mockError, setMockError] = useState<string | null>(null);
 
-  // Subject numbers with unified state objects for clean auto-sync
-  const [phyMetrics, setPhyMetrics] = useState<SubjectMetricsState>(DEFAULT_PHY);
-  const [chemMetrics, setChemMetrics] = useState<SubjectMetricsState>(DEFAULT_CHEM);
-  const [mathMetrics, setMathMetrics] = useState<SubjectMetricsState>(DEFAULT_MATH);
+  const [phyForm, setPhyForm] = useState<SubjectFormState>(FULL_PATTERN_SUBJECT_FORM);
+  const [chemForm, setChemForm] = useState<SubjectFormState>(FULL_PATTERN_SUBJECT_FORM);
+  const [mathForm, setMathForm] = useState<SubjectFormState>(FULL_PATTERN_SUBJECT_FORM);
 
-  // New Error Log Form State
+  // Error Log Form State
   const [errorSubject, setErrorSubject] = useState<Subject>('Physics');
   const [errorChapterId, setErrorChapterId] = useState(chapters[0]?.id || '');
   const [errorSource, setErrorSource] = useState('');
@@ -76,7 +135,9 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
   // Error Log Filter states
   const [errorFilterSubject, setErrorFilterSubject] = useState<Subject | 'All'>('All');
   const [errorFilterType, setErrorFilterType] = useState<ErrorType | 'All'>('All');
-  const [errorFilterResolved, setErrorFilterResolved] = useState<'All' | 'Unresolved' | 'Resolved'>('All');
+  const [errorFilterResolved, setErrorFilterResolved] = useState<'All' | 'Unresolved' | 'Resolved'>(
+    'All'
+  );
 
   const sortedChapters = useMemo(
     () => [...chapters].sort(compareChaptersCanonical),
@@ -93,6 +154,49 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
       ? chronologicalMocks[hoveredMockIdx]
       : chronologicalMocks[chronologicalMocks.length - 1];
 
+  // Aggregate mock test KPIs
+  const mockKpis = useMemo(() => {
+    if (mockTests.length === 0) {
+      return {
+        avgPercent: 0,
+        avgScore: 0,
+        bestScore: 0,
+        bestMax: 300,
+        bestPercent: 0,
+        avgAccuracy: 0,
+        avgPace: '',
+      };
+    }
+    const pcts = mockTests.map((m) =>
+      m.maxScore > 0 ? Math.round((m.totalScore / m.maxScore) * 100) : 0
+    );
+    const avgPercent = Math.round(pcts.reduce((a, b) => a + b, 0) / mockTests.length);
+    const avgScore = Math.round(
+      mockTests.reduce((a, m) => a + m.totalScore, 0) / mockTests.length
+    );
+    let bestIdx = 0;
+    for (let i = 1; i < pcts.length; i++) {
+      if (pcts[i] > pcts[bestIdx]) bestIdx = i;
+    }
+    const avgAccuracy = Math.round(
+      mockTests.reduce((a, m) => a + m.overallAccuracy, 0) / mockTests.length
+    );
+    const totalMinutes = mockTests.reduce(
+      (a, m) => a + (m.timeTakenMinutes || m.durationMinutes || 0),
+      0
+    );
+    const totalAtt = mockTests.reduce((a, m) => a + (m.totalAttempted || 0), 0);
+    return {
+      avgPercent,
+      avgScore,
+      bestScore: mockTests[bestIdx].totalScore,
+      bestMax: mockTests[bestIdx].maxScore || 300,
+      bestPercent: pcts[bestIdx],
+      avgAccuracy,
+      avgPace: formatQuestionPace(totalMinutes, totalAtt),
+    };
+  }, [mockTests]);
+
   // Close active modal on Escape key
   useEffect(() => {
     if (!showAddMockModal && !showAddErrorModal) return;
@@ -106,7 +210,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showAddMockModal, showAddErrorModal]);
 
-  // Keep errorChapterId synchronized with selected subject & available chapters
+  // Keep errorChapterId synchronized with selected subject
   useEffect(() => {
     const matchingChapters = sortedChapters.filter((c) => c.subject === errorSubject);
     if (matchingChapters.length > 0 && !matchingChapters.some((c) => c.id === errorChapterId)) {
@@ -115,16 +219,44 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
   }, [errorSubject, errorChapterId, sortedChapters]);
 
   const openAddMockModal = () => {
-    setMockTitle('JEE Main Full Syllabus Simulation');
+    setEditingMockId(null);
+    setMockTitle('JEE Main Full Syllabus Mock');
     setMockDate(getTodayLocalDateString());
     setMockType('Full 300M Test');
-    setMockDuration(180);
-    setMockMaxScore(300);
+    setMockDurationStr('180');
+    setMockTimeTakenStr('');
+    setMockMaxScoreStr('300');
+    setMockTotalQuestionsStr('75');
     setMockNotes('');
     setMockError(null);
-    setPhyMetrics(DEFAULT_PHY);
-    setChemMetrics(DEFAULT_CHEM);
-    setMathMetrics(DEFAULT_MATH);
+    setPhyForm(FULL_PATTERN_SUBJECT_FORM);
+    setChemForm(FULL_PATTERN_SUBJECT_FORM);
+    setMathForm(FULL_PATTERN_SUBJECT_FORM);
+    setShowAddMockModal(true);
+  };
+
+  const openEditMockModal = (test: MockTest) => {
+    setEditingMockId(test.id);
+    setMockTitle(test.title);
+    setMockDate(test.date);
+    setMockType(test.testType);
+    setMockDurationStr(String(test.durationMinutes || 180));
+    setMockTimeTakenStr(
+      typeof test.timeTakenMinutes === 'number' && test.timeTakenMinutes > 0
+        ? String(test.timeTakenMinutes)
+        : ''
+    );
+    setMockMaxScoreStr(String(test.maxScore || 300));
+    setMockTotalQuestionsStr(
+      typeof test.totalQuestions === 'number' && test.totalQuestions > 0
+        ? String(test.totalQuestions)
+        : ''
+    );
+    setMockNotes(test.notes || '');
+    setMockError(null);
+    setPhyForm(subjectToForm(test.physics));
+    setChemForm(subjectToForm(test.chemistry));
+    setMathForm(subjectToForm(test.maths));
     setShowAddMockModal(true);
   };
 
@@ -144,125 +276,211 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
   const handleMockTypeChange = (nextType: 'Full 300M Test' | 'Part Test' | 'Subject Mock') => {
     setMockType(nextType);
     if (nextType === 'Full 300M Test') {
-      setMockMaxScore(300);
-      setMockDuration(180);
+      setMockMaxScoreStr('300');
+      setMockDurationStr('180');
+      setMockTotalQuestionsStr('75');
+      setPhyForm((p) => ({ ...p, totalQuestions: p.totalQuestions || '25' }));
+      setChemForm((c) => ({ ...c, totalQuestions: c.totalQuestions || '25' }));
+      setMathForm((m) => ({ ...m, totalQuestions: m.totalQuestions || '25' }));
     } else if (nextType === 'Subject Mock') {
-      setMockMaxScore(100);
-      setMockDuration(60);
+      setMockMaxScoreStr('100');
+      setMockDurationStr('60');
+      setMockTotalQuestionsStr('25');
+      setPhyForm(EMPTY_SUBJECT_FORM);
+      setChemForm(EMPTY_SUBJECT_FORM);
+      setMathForm(EMPTY_SUBJECT_FORM);
     } else {
-      setMockMaxScore(120);
-      setMockDuration(90);
+      setMockMaxScoreStr('120');
+      setMockDurationStr('90');
+      setMockTotalQuestionsStr('30');
+      setPhyForm(EMPTY_SUBJECT_FORM);
+      setChemForm(EMPTY_SUBJECT_FORM);
+      setMathForm(EMPTY_SUBJECT_FORM);
     }
   };
 
-  const updateSubjectMetric = (
-    setter: React.Dispatch<React.SetStateAction<SubjectMetricsState>>,
-    field: keyof SubjectMetricsState,
-    rawVal: number
+  const updateSubjectForm = (
+    setter: React.Dispatch<React.SetStateAction<SubjectFormState>>,
+    field: keyof SubjectFormState,
+    raw: string
   ) => {
-    const val = Math.max(0, Number.isFinite(rawVal) ? Math.floor(rawVal) : 0);
     setter((prev) => {
-      if (field === 'attempted') {
-        const attempted = Math.min(100, val);
-        const correct = Math.min(prev.correct, attempted);
-        const wrong = attempted - correct;
-        const guessCorrect = Math.min(prev.guessCorrect, correct);
-        return { attempted, correct, wrong, guessCorrect };
+      const next = { ...prev, [field]: raw };
+      const att = parseOptInt(field === 'attempted' ? raw : next.attempted);
+      const cor = parseOptInt(field === 'correct' ? raw : next.correct);
+      const wrg = parseOptInt(field === 'wrong' ? raw : next.wrong);
+
+      if (field === 'attempted' && att !== null && cor !== null) {
+        if (cor > att) {
+          next.correct = String(att);
+          next.wrong = '0';
+          const gc = parseOptInt(next.guessCorrect) || 0;
+          if (gc > att) next.guessCorrect = String(att);
+        } else {
+          next.wrong = String(att - cor);
+        }
+      } else if (field === 'correct' && att !== null && cor !== null) {
+        const clampedCor = Math.min(att, cor);
+        if (clampedCor !== cor) next.correct = String(clampedCor);
+        next.wrong = String(att - clampedCor);
+        const gc = parseOptInt(next.guessCorrect) || 0;
+        if (gc > clampedCor) next.guessCorrect = String(clampedCor);
+      } else if (field === 'wrong' && att !== null && wrg !== null) {
+        const clampedWrg = Math.min(att, wrg);
+        if (clampedWrg !== wrg) next.wrong = String(clampedWrg);
+        const nextCor = att - clampedWrg;
+        next.correct = String(nextCor);
+        const gc = parseOptInt(next.guessCorrect) || 0;
+        if (gc > nextCor) next.guessCorrect = String(nextCor);
       }
-      if (field === 'correct') {
-        const correct = Math.min(prev.attempted, val);
-        const wrong = prev.attempted - correct;
-        const guessCorrect = Math.min(prev.guessCorrect, correct);
-        return { ...prev, correct, wrong, guessCorrect };
-      }
-      if (field === 'wrong') {
-        const wrong = Math.min(prev.attempted, val);
-        const correct = prev.attempted - wrong;
-        const guessCorrect = Math.min(prev.guessCorrect, correct);
-        return { ...prev, correct, wrong, guessCorrect };
-      }
-      // guessCorrect
-      const guessCorrect = Math.min(prev.correct, val);
-      return { ...prev, guessCorrect };
+
+      return next;
     });
   };
+
+  const parseSubjectForm = (form: SubjectFormState) => {
+    const totalQuestions = parseOptInt(form.totalQuestions);
+    const attempted = parseOptInt(form.attempted) ?? 0;
+    const correct = parseOptInt(form.correct) ?? 0;
+    const wrong =
+      parseOptInt(form.wrong) ?? Math.max(0, attempted - correct);
+    const guessCorrect = Math.min(correct, parseOptInt(form.guessCorrect) ?? 0);
+    const timeMinutes = parseOptInt(form.timeMinutes);
+    return {
+      totalQuestions,
+      attempted,
+      correct,
+      wrong,
+      guessCorrect,
+      timeMinutes,
+      score: calculateJeeScore(correct, wrong),
+    };
+  };
+
+  const livePhy = parseSubjectForm(phyForm);
+  const liveChem = parseSubjectForm(chemForm);
+  const liveMath = parseSubjectForm(mathForm);
+
+  const liveTotalScore = livePhy.score + liveChem.score + liveMath.score;
+  const liveTotalAttempted = livePhy.attempted + liveChem.attempted + liveMath.attempted;
+  const liveTotalCorrect = livePhy.correct + liveChem.correct + liveMath.correct;
+  const liveSubjectTotalQsSum =
+    (livePhy.totalQuestions || 0) +
+    (liveChem.totalQuestions || 0) +
+    (liveMath.totalQuestions || 0);
+  const liveSubjectTimeSum =
+    (livePhy.timeMinutes || 0) +
+    (liveChem.timeMinutes || 0) +
+    (liveMath.timeMinutes || 0);
+  const livePaperTotalQs =
+    parseOptInt(mockTotalQuestionsStr) ??
+    (liveSubjectTotalQsSum > 0 ? liveSubjectTotalQsSum : null);
+  const liveDuration = parseOptInt(mockDurationStr) ?? 180;
+  const liveTimeTaken =
+    parseOptInt(mockTimeTakenStr) ??
+    (liveSubjectTimeSum > 0 ? liveSubjectTimeSum : null);
 
   // Submit Mock Test with validation
   const handleSaveMockTest = (e: React.FormEvent) => {
     e.preventDefault();
     setMockError(null);
 
-    const totalAttempted = phyMetrics.attempted + chemMetrics.attempted + mathMetrics.attempted;
-    const totalCorrect = phyMetrics.correct + chemMetrics.correct + mathMetrics.correct;
-    const totalWrong = phyMetrics.wrong + chemMetrics.wrong + mathMetrics.wrong;
+    const duration = parseOptInt(mockDurationStr);
+    const maxScore = parseOptInt(mockMaxScoreStr);
 
-    if (mockDuration <= 0) {
-      setMockError('Test duration must be greater than 0 minutes.');
+    if (!duration || duration <= 0) {
+      setMockError('Allotted duration must be greater than 0 minutes.');
       return;
     }
 
-    if (mockMaxScore <= 0) {
+    if (!maxScore || maxScore <= 0) {
       setMockError('Maximum marks must be greater than 0.');
       return;
     }
 
+    const totalAttempted = livePhy.attempted + liveChem.attempted + liveMath.attempted;
+    const totalCorrect = livePhy.correct + liveChem.correct + liveMath.correct;
+    const totalWrong = livePhy.wrong + liveChem.wrong + liveMath.wrong;
+
     if (totalAttempted <= 0) {
-      setMockError('Total questions attempted across subjects must be greater than 0.');
+      setMockError('Attempted questions across subjects must be greater than 0.');
       return;
     }
 
     const subjectsToValidate = [
-      { name: 'Physics', m: phyMetrics },
-      { name: 'Chemistry', m: chemMetrics },
-      { name: 'Mathematics', m: mathMetrics },
+      { name: 'Physics', m: livePhy },
+      { name: 'Chemistry', m: liveChem },
+      { name: 'Mathematics', m: liveMath },
     ];
     for (const { name, m } of subjectsToValidate) {
       if (m.correct + m.wrong !== m.attempted) {
-        setMockError(`${name}: Correct + Wrong (${m.correct + m.wrong}) must equal Attempted (${m.attempted}).`);
+        setMockError(
+          `${name}: Correct + Wrong (${m.correct + m.wrong}) must equal Attempted (${m.attempted}).`
+        );
         return;
       }
       if (m.guessCorrect > m.correct) {
-        setMockError(`${name}: Guessed Correct cannot exceed Total Correct.`);
+        setMockError(`${name}: Guessed Correct cannot exceed Correct.`);
+        return;
+      }
+      if (m.totalQuestions !== null && m.totalQuestions < m.attempted) {
+        setMockError(
+          `${name}: Total Qs (${m.totalQuestions}) cannot be less than Attempted (${m.attempted}).`
+        );
         return;
       }
     }
 
-    const phyScore = calculateJeeScore(phyMetrics.correct, phyMetrics.wrong);
-    const chemScore = calculateJeeScore(chemMetrics.correct, chemMetrics.wrong);
-    const mathScore = calculateJeeScore(mathMetrics.correct, mathMetrics.wrong);
+    if (livePaperTotalQs !== null && livePaperTotalQs < totalAttempted) {
+      setMockError(
+        `Paper Total Qs (${livePaperTotalQs}) cannot be less than total Attempted (${totalAttempted}).`
+      );
+      return;
+    }
 
-    const totalScore = phyScore + chemScore + mathScore;
-    const totalGuessCorrect = phyMetrics.guessCorrect + chemMetrics.guessCorrect + mathMetrics.guessCorrect;
+    const buildSubPayload = (m: ReturnType<typeof parseSubjectForm>): MockTestSubjectScore => ({
+      ...(m.totalQuestions !== null && m.totalQuestions > 0 ? { totalQuestions: m.totalQuestions } : {}),
+      attempted: m.attempted,
+      correct: m.correct,
+      wrong: m.wrong,
+      guessCorrect: m.guessCorrect,
+      ...(m.timeMinutes !== null && m.timeMinutes > 0 ? { timeMinutes: m.timeMinutes } : {}),
+      score: m.score,
+    });
 
-    const overallAccuracy = totalAttempted > 0 ? Math.round((totalCorrect / totalAttempted) * 100) : 0;
-    const guessAccuracy = totalCorrect > 0 ? Math.round((totalGuessCorrect / totalCorrect) * 100) : 0;
+    const totalGuessCorrect =
+      livePhy.guessCorrect + liveChem.guessCorrect + liveMath.guessCorrect;
+    const overallAccuracy = Math.round((totalCorrect / totalAttempted) * 100);
+    const guessAccuracy =
+      totalCorrect > 0 ? Math.round((totalGuessCorrect / totalCorrect) * 100) : 0;
 
-    onAddMockTest({
+    const payload: Omit<MockTest, 'id' | 'createdAt'> = {
       title: mockTitle.trim() || 'JEE Main Mock',
       date: mockDate || getTodayLocalDateString(),
       testType: mockType,
-      durationMinutes: mockDuration,
-      physics: {
-        ...phyMetrics,
-        score: phyScore,
-      },
-      chemistry: {
-        ...chemMetrics,
-        score: chemScore,
-      },
-      maths: {
-        ...mathMetrics,
-        score: mathScore,
-      },
-      totalScore,
-      maxScore: mockMaxScore,
+      durationMinutes: duration,
+      ...(liveTimeTaken !== null && liveTimeTaken > 0 ? { timeTakenMinutes: liveTimeTaken } : {}),
+      ...(livePaperTotalQs !== null && livePaperTotalQs > 0
+        ? { totalQuestions: livePaperTotalQs }
+        : {}),
+      physics: buildSubPayload(livePhy),
+      chemistry: buildSubPayload(liveChem),
+      maths: buildSubPayload(liveMath),
+      totalScore: liveTotalScore,
+      maxScore,
       totalAttempted,
       totalCorrect,
       totalWrong,
       overallAccuracy,
       guessAccuracy,
       notes: mockNotes.trim(),
-    });
+    };
+
+    if (editingMockId) {
+      onUpdateMockTest(editingMockId, payload);
+    } else {
+      onAddMockTest(payload);
+    }
 
     setShowAddMockModal(false);
   };
@@ -311,28 +529,29 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
   });
 
   return (
-    <div className="space-y-4 sm:space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* Top Banner & Sub-Tabs */}
-      <div className="bg-slate-900/50 backdrop-blur-md border border-white/[0.08] rounded-2xl p-4 sm:p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-          <div>
-            <div className="flex items-center gap-1.5 text-rose-400 text-[11px] font-semibold uppercase tracking-wider mb-1">
+      <section className="bg-slate-900/50 border border-white/[0.08] rounded-2xl overflow-hidden">
+        <div className="p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-medium text-rose-400">
               <TrendingUp className="w-3.5 h-3.5" />
               <span>Diagnostic Benchmarks</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">Mock Tests & Mistake Notebook</h1>
-            <p className="text-slate-400 text-xs mt-0.5">
-              Track mock test scores, analyze silly mistakes vs conceptual gaps, and review action items.
+            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Mock Tests & Mistake Notebook
+            </h1>
+            <p className="text-slate-400 text-xs sm:text-sm max-w-2xl">
+              Analyze subject-wise scores, time splits, skipped questions, and recurring mistakes across tests.
             </p>
           </div>
 
-          {/* Sub Tab Switcher - Responsive Grid on mobile */}
-          <div className="grid grid-cols-2 sm:flex rounded-xl bg-[#080c14] p-1 border border-white/[0.08] w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex rounded-xl bg-[#080c14] p-1 border border-white/[0.08] w-full sm:w-auto shrink-0">
             <button
               onClick={() => setActiveSubTab('mockTests')}
-              className={`min-h-[44px] sm:min-h-0 px-3 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              className={`min-h-[42px] sm:min-h-[36px] px-3 sm:px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeSubTab === 'mockTests'
-                  ? 'bg-rose-500 text-white shadow-sm font-bold'
+                  ? 'bg-rose-500 text-white font-bold'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -341,9 +560,9 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
             </button>
             <button
               onClick={() => setActiveSubTab('errorLog')}
-              className={`min-h-[44px] sm:min-h-0 px-3 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+              className={`min-h-[42px] sm:min-h-[36px] px-3 sm:px-4 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeSubTab === 'errorLog'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm font-bold'
+                  ? 'bg-amber-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -352,46 +571,95 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
             </button>
           </div>
         </div>
-      </div>
+
+        {/* Hairline KPI Strip for Mock Tests */}
+        {activeSubTab === 'mockTests' && mockTests.length > 0 && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-white/[0.08] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08]">
+            <div className="p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0">
+              <span className="text-xs text-slate-400 block">Average Score</span>
+              <div className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums mt-0.5">
+                {mockKpis.avgPercent}%
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums block mt-0.5">
+                {mockKpis.avgScore} avg marks across {mockTests.length} tests
+              </span>
+            </div>
+
+            <div className="p-3.5 sm:p-4">
+              <span className="text-xs text-slate-400 block">Personal Best</span>
+              <div className="text-xl sm:text-2xl font-bold text-cyan-400 font-mono tabular-nums mt-0.5">
+                {mockKpis.bestScore}
+                <span className="text-sm text-slate-400 font-normal">/{mockKpis.bestMax}</span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums block mt-0.5">
+                {mockKpis.bestPercent}% peak test score
+              </span>
+            </div>
+
+            <div className="p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0">
+              <span className="text-xs text-slate-400 block">Mean Accuracy</span>
+              <div className="text-xl sm:text-2xl font-bold text-emerald-400 font-mono tabular-nums mt-0.5">
+                {mockKpis.avgAccuracy}%
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums block mt-0.5">
+                Correct out of attempted
+              </span>
+            </div>
+
+            <div className="p-3.5 sm:p-4">
+              <span className="text-xs text-slate-400 block">Avg Solving Pace</span>
+              <div className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums mt-0.5">
+                {mockKpis.avgPace || '—'}
+              </div>
+              <span className="text-[11px] text-slate-400 font-mono tabular-nums block mt-0.5">
+                Per attempted question
+              </span>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* ==================================================== */}
       {/* SUB-TAB 1: MOCK TESTS */}
       {/* ==================================================== */}
       {activeSubTab === 'mockTests' && (
-        <div className="space-y-4 sm:space-y-6">
+        <div className="space-y-4 sm:space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-base sm:text-lg font-bold text-white">Mock Test History & Analytics</h2>
+            <h2 className="text-base sm:text-lg font-bold text-white">Mock Test History</h2>
             <button
               onClick={openAddMockModal}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2.5 bg-gradient-to-r from-rose-500 to-amber-600 hover:from-rose-400 hover:to-amber-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-rose-500/20 flex items-center justify-center gap-2 transition-all active:scale-95"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
             >
               <PlusCircle className="w-4 h-4" />
-              Record New Mock Test
+              <span>Record Mock Test</span>
             </button>
           </div>
 
-          {/* Interactive SVG Subject & Score Comparison Analytics */}
+          {/* Interactive SVG Score Trend Chart */}
           {chronologicalMocks.length > 0 && activeMockPoint && (
-            <div className="bg-slate-900/50 backdrop-blur-md border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="bg-slate-900/50 border border-white/[0.08] rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-rose-400" />
-                    <span>Score % & Subject Balance</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Inspect normalized score percentage across all logged tests
+                  <h3 className="text-sm font-bold text-white">Score Percentage & Subject Balance</h3>
+                  <p className="text-xs text-slate-400">
+                    Tap or hover any point to inspect Physics, Chemistry, and Maths breakdown
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-mono tabular-nums bg-slate-950/70 border border-white/[0.06] rounded-xl px-3 py-2">
-                  <span className="text-white font-semibold truncate max-w-[160px]">{activeMockPoint.title}</span>
-                  <span className="text-cyan-300 font-bold">
-                    {activeMockPoint.totalScore}/{activeMockPoint.maxScore || 300} ({Math.round((activeMockPoint.totalScore / (activeMockPoint.maxScore || 300)) * 100)}%)
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums">
+                  <span className="text-white font-semibold truncate max-w-[180px]">
+                    {activeMockPoint.title}
                   </span>
-                  <span className="text-indigo-400">P:{activeMockPoint.physics.score}</span>
-                  <span className="text-emerald-400">C:{activeMockPoint.chemistry.score}</span>
-                  <span className="text-cyan-400">M:{activeMockPoint.maths.score}</span>
+                  <span className="text-cyan-300 font-bold">
+                    {activeMockPoint.totalScore}/{activeMockPoint.maxScore || 300} (
+                    {Math.round(
+                      (activeMockPoint.totalScore / (activeMockPoint.maxScore || 300)) * 100
+                    )}
+                    %)
+                  </span>
+                  <span className="text-indigo-300">P {activeMockPoint.physics.score}</span>
+                  <span className="text-emerald-300">C {activeMockPoint.chemistry.score}</span>
+                  <span className="text-cyan-300">M {activeMockPoint.maths.score}</span>
                 </div>
               </div>
 
@@ -409,7 +677,14 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                       const y = 124 - (pct / 100) * 104;
                       return (
                         <g key={pct}>
-                          <line x1="38" y1={y} x2="622" y2={y} stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+                          <line
+                            x1="38"
+                            y1={y}
+                            x2="622"
+                            y2={y}
+                            stroke="rgba(255,255,255,0.06)"
+                            strokeDasharray="3 3"
+                          />
                           <text x="0" y={y + 4} fill="#64748b" fontSize="10" fontFamily="monospace">
                             {pct}%
                           </text>
@@ -429,7 +704,9 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                         return { x, y, m, pct: Math.round(pct), idx };
                       });
 
-                      const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+                      const linePath = pts
+                        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+                        .join(' ');
                       const areaPath =
                         pts.length > 1
                           ? `${linePath} L ${pts[pts.length - 1].x} 124 L ${pts[0].x} 124 Z`
@@ -490,113 +767,213 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
             </div>
           )}
 
-          {/* Mock Test Cards Grid */}
+          {/* Mock Test Cards */}
           <div className="space-y-4">
             {mockTests.length === 0 ? (
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 sm:p-12 text-center space-y-3">
-                <Trophy className="w-10 h-10 text-slate-600 mx-auto" />
+              <div className="bg-slate-900/50 border border-white/[0.08] rounded-2xl p-10 sm:p-12 text-center space-y-3">
+                <Trophy className="w-9 h-9 text-slate-600 mx-auto" />
                 <h3 className="text-white font-semibold">No Mock Tests Logged Yet</h3>
                 <p className="text-slate-400 text-xs max-w-sm mx-auto">
-                  Take a JEE Main mock test and record your subject-wise scores to track your rank trajectory.
+                  Record full tests, part tests, or single-subject mocks to track scores, time splits, and skips.
                 </p>
                 <button
                   onClick={openAddMockModal}
-                  className="px-4 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-xl transition-colors"
+                  className="min-h-[40px] px-4 py-2 bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs rounded-xl transition-colors"
                 >
                   Record First Mock Test
                 </button>
               </div>
             ) : (
-              mockTests.map((test) => (
-                <div
-                  key={test.id}
-                  className="bg-slate-900/50 backdrop-blur-md border border-white/[0.08] hover:border-white/[0.15] rounded-2xl p-4 sm:p-5 shadow-sm transition-all space-y-4"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className="text-[10px] px-2.5 py-0.5 rounded-full font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/20">
-                          {test.testType}
-                        </span>
-                        <span className="text-xs text-slate-400 font-mono tabular-nums">
-                          {test.date} • {test.durationMinutes} mins
-                        </span>
-                      </div>
-                      <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">{test.title}</h3>
-                    </div>
+              mockTests.map((test) => {
+                const subTotalSum =
+                  (test.physics.totalQuestions || 0) +
+                  (test.chemistry.totalQuestions || 0) +
+                  (test.maths.totalQuestions || 0);
+                const paperTotalQs =
+                  typeof test.totalQuestions === 'number' && test.totalQuestions >= test.totalAttempted
+                    ? test.totalQuestions
+                    : subTotalSum >= test.totalAttempted && subTotalSum > 0
+                    ? subTotalSum
+                    : null;
+                const skipped =
+                  paperTotalQs !== null ? Math.max(0, paperTotalQs - test.totalAttempted) : null;
+                const scorePct =
+                  test.maxScore > 0 ? Math.round((test.totalScore / test.maxScore) * 100) : 0;
+                const actualTime = test.timeTakenMinutes || test.durationMinutes;
+                const totalGuessCorrect =
+                  (test.physics.guessCorrect || 0) +
+                  (test.chemistry.guessCorrect || 0) +
+                  (test.maths.guessCorrect || 0);
+                const trueScore = test.totalScore - totalGuessCorrect * 4;
+                const paceLabel = formatQuestionPace(actualTime, test.totalAttempted);
 
-                    <div className="flex items-center justify-between sm:justify-end gap-4 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-white/[0.05]">
-                      <div className="text-left sm:text-right">
-                        <div className="text-xl sm:text-2xl font-black font-mono tabular-nums text-cyan-300">
-                          {test.totalScore} <span className="text-xs text-slate-400 font-normal">/ {test.maxScore}</span>
+                const subjectRows = [
+                  {
+                    label: 'Physics',
+                    accent: 'text-indigo-300',
+                    data: test.physics,
+                  },
+                  {
+                    label: 'Chemistry',
+                    accent: 'text-emerald-300',
+                    data: test.chemistry,
+                  },
+                  {
+                    label: 'Mathematics',
+                    accent: 'text-cyan-300',
+                    data: test.maths,
+                  },
+                ];
+
+                return (
+                  <article
+                    key={test.id}
+                    className="bg-slate-900/50 border border-white/[0.08] hover:border-white/[0.14] rounded-2xl overflow-hidden transition-colors"
+                  >
+                    {/* Header */}
+                    <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 font-mono tabular-nums">
+                          <span className="font-sans font-semibold text-rose-300">
+                            {test.testType}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{test.date}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {test.timeTakenMinutes && test.timeTakenMinutes !== test.durationMinutes
+                              ? `${formatDurationMinutes(test.timeTakenMinutes)} / ${formatDurationMinutes(test.durationMinutes)}`
+                              : formatDurationMinutes(test.durationMinutes)}
+                            {paceLabel ? ` (${paceLabel})` : ''}
+                          </span>
+                          {paperTotalQs !== null && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {test.totalAttempted}/{paperTotalQs} attempted ({skipped} skipped)
+                              </span>
+                            </>
+                          )}
                         </div>
-                        <div className="text-xs text-slate-400 font-mono tabular-nums">
-                          Accuracy: <strong className="text-emerald-400">{test.overallAccuracy}%</strong>
+                        <h3 className="text-base sm:text-lg font-bold text-white tracking-tight truncate">
+                          {test.title}
+                        </h3>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-4 pt-3 sm:pt-0 border-t sm:border-t-0 border-white/[0.06] shrink-0">
+                        <div className="text-left sm:text-right font-mono tabular-nums">
+                          <div className="text-xl sm:text-2xl font-bold text-cyan-300">
+                            {test.totalScore}{' '}
+                            <span className="text-xs text-slate-400 font-normal">
+                              / {test.maxScore} ({scorePct}%)
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-400">
+                            Accuracy: <strong className="text-emerald-400">{test.overallAccuracy}%</strong>
+                            {' · '}
+                            <span className="text-slate-400">{test.totalWrong} wrong</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => openEditMockModal(test)}
+                            title="Edit mock test"
+                            aria-label="Edit mock test"
+                            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-cyan-300 hover:bg-white/[0.05] rounded-xl transition-colors"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => onDeleteMockTest(test.id)}
+                            title="Delete mock test"
+                            aria-label="Delete mock test"
+                            className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-white/[0.05] rounded-xl transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       </div>
-
-                      <button
-                        onClick={() => onDeleteMockTest(test.id)}
-                        className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 rounded-xl transition-all"
-                        title="Delete Mock Test"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Subject-Wise Score Boxes */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-                    {/* Physics */}
-                    <div className="bg-slate-950/60 border border-indigo-500/20 rounded-xl p-3 space-y-1">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-indigo-400 font-semibold">Physics</span>
-                        <span className="font-mono tabular-nums font-bold text-white text-sm">
-                          {test.physics.score} Marks
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono tabular-nums flex justify-between">
-                        <span>{test.physics.correct} Correct, {test.physics.wrong} Wrong</span>
-                        <span className="text-amber-400">{test.physics.guessCorrect} Guess✓</span>
-                      </div>
                     </div>
 
-                    {/* Chemistry */}
-                    <div className="bg-slate-950/60 border border-emerald-500/20 rounded-xl p-3 space-y-1">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-emerald-400 font-semibold">Chemistry</span>
-                        <span className="font-mono tabular-nums font-bold text-white text-sm">
-                          {test.chemistry.score} Marks
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono tabular-nums flex justify-between">
-                        <span>{test.chemistry.correct} Correct, {test.chemistry.wrong} Wrong</span>
-                        <span className="text-amber-400">{test.chemistry.guessCorrect} Guess✓</span>
-                      </div>
+                    {/* Hairline Subject Performance Matrix (No nested cards) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 border-t border-white/[0.08] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
+                      {subjectRows.map(({ label, accent, data }) => {
+                        const subAcc =
+                          data.attempted > 0
+                            ? Math.round((data.correct / data.attempted) * 100)
+                            : 0;
+                        const subTime = formatDurationMinutes(data.timeMinutes);
+                        const subPace = formatQuestionPace(data.timeMinutes, data.attempted);
+                        const hasSubTotal =
+                          typeof data.totalQuestions === 'number' && data.totalQuestions > 0;
+
+                        return (
+                          <div key={label} className="p-3.5 sm:px-5 sm:py-3.5 space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className={`font-semibold ${accent}`}>{label}</span>
+                              <span className="font-mono tabular-nums font-bold text-white text-sm">
+                                {data.score}
+                                {hasSubTotal ? ` / ${data.totalQuestions! * 4}` : ''} Marks
+                              </span>
+                            </div>
+
+                            <div className="text-[11px] text-slate-400 font-mono tabular-nums flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                              <span>
+                                {data.attempted > 0
+                                  ? `${data.correct}/${data.attempted} right (${subAcc}%) · ${data.wrong}W`
+                                  : 'Not attempted'}
+                              </span>
+                              {data.guessCorrect > 0 && (
+                                <span className="text-amber-300">{data.guessCorrect} lucky</span>
+                              )}
+                            </div>
+
+                            {(hasSubTotal || subTime) && (
+                              <div className="text-[11px] text-slate-500 font-mono tabular-nums flex flex-wrap items-center justify-between gap-2">
+                                {hasSubTotal && (
+                                  <span>
+                                    {data.attempted}/{data.totalQuestions} attempted
+                                  </span>
+                                )}
+                                {subTime && (
+                                  <span className="text-slate-300">
+                                    {subTime}
+                                    {subPace ? ` (${subPace})` : ''}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
 
-                    {/* Maths */}
-                    <div className="bg-slate-950/60 border border-cyan-500/20 rounded-xl p-3 space-y-1">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-cyan-400 font-semibold">Mathematics</span>
-                        <span className="font-mono tabular-nums font-bold text-white text-sm">
-                          {test.maths.score} Marks
-                        </span>
+                    {/* Footer Diagnostics & Takeaways */}
+                    {(totalGuessCorrect > 0 || test.totalWrong > 0 || test.notes) && (
+                      <div className="px-4 py-2.5 sm:px-5 border-t border-white/[0.06] bg-white/[0.015] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums text-[11px] text-slate-400">
+                          {totalGuessCorrect > 0 && (
+                            <span>
+                              No-luck score: <strong className="text-slate-200">{trueScore}</strong> ({totalGuessCorrect} lucky)
+                            </span>
+                          )}
+                          {test.totalWrong > 0 && (
+                            <span>
+                              Negative penalty: <strong className="text-rose-400">-{test.totalWrong}</strong> marks
+                            </span>
+                          )}
+                        </div>
+                        {test.notes && (
+                          <p className="text-slate-300 italic text-xs truncate sm:max-w-lg">
+                            &ldquo;{test.notes}&rdquo;
+                          </p>
+                        )}
                       </div>
-                      <div className="text-[11px] text-slate-400 font-mono tabular-nums flex justify-between">
-                        <span>{test.maths.correct} Correct, {test.maths.wrong} Wrong</span>
-                        <span className="text-amber-400">{test.maths.guessCorrect} Guess✓</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {test.notes && (
-                    <div className="p-2.5 bg-slate-950/50 border border-white/[0.05] rounded-xl text-xs text-slate-300 italic">
-                      Takeaway: "{test.notes}"
-                    </div>
-                  )}
-                </div>
-              ))
+                    )}
+                  </article>
+                );
+              })
             )}
           </div>
         </div>
@@ -606,37 +983,37 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
       {/* SUB-TAB 2: ERROR LOG / MISTAKE NOTEBOOK */}
       {/* ==================================================== */}
       {activeSubTab === 'errorLog' && (
-        <div className="space-y-4 sm:space-y-6">
-          {/* Error Type Distribution Analytics */}
-          <div className="bg-slate-900/50 backdrop-blur-md border border-white/[0.08] rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
+        <div className="space-y-4 sm:space-y-5">
+          {/* Error Type Distribution */}
+          <div className="bg-slate-900/50 border border-white/[0.08] rounded-2xl overflow-hidden">
+            <div className="px-4 py-3.5 sm:px-5 flex items-center justify-between border-b border-white/[0.08]">
               <h3 className="text-xs sm:text-sm font-semibold text-white flex items-center gap-2">
                 <PieChart className="w-4 h-4 text-amber-400" />
-                Mistake Root-Cause Diagnostics
+                <span>Mistake Root-Cause Breakdown</span>
               </h3>
-              <span className="text-[11px] sm:text-xs text-slate-400 font-mono">
-                {errorLogs.filter((e) => !e.resolved).length} Unresolved Errors
+              <span className="text-xs text-slate-400 font-mono tabular-nums">
+                {errorLogs.filter((e) => !e.resolved).length} Unresolved
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-2.5 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 lg:divide-x divide-white/[0.08]">
               {(
                 [
-                  { type: 'Conceptual Error', icon: '🔴', color: 'border-rose-500/20 bg-rose-500/10 text-rose-300' },
-                  { type: 'Calculation Mistake', icon: '🟡', color: 'border-amber-500/20 bg-amber-500/10 text-amber-300' },
-                  { type: 'Time Pressure', icon: '⏱️', color: 'border-cyan-500/20 bg-cyan-500/10 text-cyan-300' },
-                  { type: 'Silly Mistake', icon: '🤦', color: 'border-purple-500/20 bg-purple-500/10 text-purple-300' },
-                  { type: 'Misread Question', icon: '📖', color: 'border-indigo-500/20 bg-indigo-500/10 text-indigo-300' },
+                  { type: 'Conceptual Error', color: 'text-rose-300' },
+                  { type: 'Calculation Mistake', color: 'text-amber-300' },
+                  { type: 'Time Pressure', color: 'text-cyan-300' },
+                  { type: 'Silly Mistake', color: 'text-purple-300' },
+                  { type: 'Misread Question', color: 'text-indigo-300' },
                 ] as const
-              ).map(({ type, icon, color }, idx) => (
+              ).map(({ type, color }, idx) => (
                 <div
                   key={type}
-                  className={`p-2.5 rounded-xl border ${color} space-y-1 ${idx === 4 ? 'col-span-2 sm:col-span-1' : ''}`}
+                  className={`p-3.5 sm:p-4 border-r border-white/[0.08] lg:border-r-0 ${
+                    idx === 4 ? 'col-span-2 sm:col-span-1 border-r-0' : ''
+                  }`}
                 >
-                  <div className="text-[11px] font-medium truncate flex items-center gap-1">
-                    <span>{icon}</span> <span className="truncate">{type}</span>
-                  </div>
-                  <div className="text-base sm:text-lg font-bold font-mono tabular-nums">
+                  <div className={`text-xs font-medium truncate ${color}`}>{type}</div>
+                  <div className="text-lg sm:text-xl font-bold text-white font-mono tabular-nums mt-0.5">
                     {errorTypeCounts[type] || 0}
                   </div>
                 </div>
@@ -645,13 +1022,12 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
           </div>
 
           {/* Action & Filter Bar */}
-          <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-slate-900/50 backdrop-blur-md border border-white/[0.08] rounded-2xl p-3 sm:p-4 shadow-sm">
+          <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-slate-900/50 border border-white/[0.08] rounded-2xl p-3 sm:p-4">
             <div className="grid grid-cols-1 sm:flex flex-wrap items-center gap-2">
-              {/* Subject Filter */}
               <select
                 value={errorFilterSubject}
-                onChange={(e) => setErrorFilterSubject(e.target.value as any)}
-                className="bg-slate-950/80 border border-white/[0.08] text-slate-200 text-xs rounded-xl px-2.5 py-2 sm:py-1.5 focus:outline-none focus:border-amber-500/50"
+                onChange={(e) => setErrorFilterSubject(e.target.value as Subject | 'All')}
+                className="min-h-[40px] bg-[#080c14] border border-white/[0.08] text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
               >
                 <option value="All">All Subjects</option>
                 <option value="Physics">Physics</option>
@@ -659,11 +1035,10 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                 <option value="Mathematics">Mathematics</option>
               </select>
 
-              {/* Type Filter */}
               <select
                 value={errorFilterType}
-                onChange={(e) => setErrorFilterType(e.target.value as any)}
-                className="bg-slate-950/80 border border-white/[0.08] text-slate-200 text-xs rounded-xl px-2.5 py-2 sm:py-1.5 focus:outline-none focus:border-amber-500/50"
+                onChange={(e) => setErrorFilterType(e.target.value as ErrorType | 'All')}
+                className="min-h-[40px] bg-[#080c14] border border-white/[0.08] text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
               >
                 <option value="All">All Mistake Types</option>
                 <option value="Conceptual Error">Conceptual Error</option>
@@ -673,11 +1048,12 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                 <option value="Misread Question">Misread Question</option>
               </select>
 
-              {/* Resolved Filter */}
               <select
                 value={errorFilterResolved}
-                onChange={(e) => setErrorFilterResolved(e.target.value as any)}
-                className="bg-slate-950/80 border border-white/[0.08] text-slate-200 text-xs rounded-xl px-2.5 py-2 sm:py-1.5 focus:outline-none focus:border-amber-500/50"
+                onChange={(e) =>
+                  setErrorFilterResolved(e.target.value as 'All' | 'Unresolved' | 'Resolved')
+                }
+                className="min-h-[40px] bg-[#080c14] border border-white/[0.08] text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-amber-500"
               >
                 <option value="All">All Statuses</option>
                 <option value="Unresolved">Unresolved Only</option>
@@ -687,146 +1063,156 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
 
             <button
               onClick={openAddErrorModal}
-              className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer shrink-0 active:scale-95"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-colors shrink-0 whitespace-nowrap"
             >
               <PlusCircle className="w-4 h-4" />
-              Log Mistake
+              <span>Log Mistake</span>
             </button>
           </div>
 
           {/* Error Notebook List */}
           <div className="space-y-3">
             {filteredErrors.length === 0 ? (
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-10 sm:p-12 text-center space-y-3">
-                <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+              <div className="bg-slate-900/50 border border-white/[0.08] rounded-2xl p-10 sm:p-12 text-center space-y-3">
+                <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto" />
                 <h3 className="text-white font-semibold">No Errors Match Filters</h3>
                 <p className="text-slate-400 text-xs max-w-sm mx-auto">
-                  Logging your mistakes immediately after a mock test or practice set is the single highest ROI revision habit in JEE preparation.
+                  Log mistakes right after tests to turn recurring weak spots into concrete revision checkpoints.
                 </p>
                 <button
                   onClick={openAddErrorModal}
-                  className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition-colors"
+                  className="min-h-[40px] px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition-colors"
                 >
                   Log a Mistake
                 </button>
               </div>
             ) : (
-              filteredErrors.map((err) => (
-                <div
-                  key={err.id}
-                  className={`bg-slate-900 border rounded-2xl p-4 shadow-lg transition-all space-y-3 ${
-                    err.resolved
-                      ? 'border-slate-800/80 opacity-75'
-                      : 'border-slate-700 hover:border-slate-600'
-                  }`}
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
-                          err.subject === 'Physics' ? 'bg-indigo-950 text-indigo-300 border-indigo-700' :
-                          err.subject === 'Chemistry' ? 'bg-emerald-950 text-emerald-300 border-emerald-700' :
-                          'bg-cyan-950 text-cyan-300 border-cyan-700'
-                        }`}>
-                          {err.subject}
-                        </span>
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 font-mono">
-                          {err.errorType}
-                        </span>
-                        <span className="text-xs text-slate-400 font-mono">
-                          Source: {err.questionSource}
-                        </span>
+              filteredErrors.map((err) => {
+                const subColor =
+                  err.subject === 'Physics'
+                    ? 'text-indigo-300'
+                    : err.subject === 'Chemistry'
+                    ? 'text-emerald-300'
+                    : 'text-cyan-300';
+                return (
+                  <article
+                    key={err.id}
+                    className={`bg-slate-900/50 border rounded-2xl overflow-hidden transition-colors ${
+                      err.resolved
+                        ? 'border-white/[0.06] opacity-75'
+                        : 'border-white/[0.1] hover:border-white/[0.16]'
+                    }`}
+                  >
+                    <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400 font-mono">
+                          <span className={`font-sans font-semibold ${subColor}`}>
+                            {err.subject}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-300">{err.errorType}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{err.questionSource}</span>
+                        </div>
+                        <h4 className="text-sm sm:text-base font-bold text-white">
+                          {err.chapterName}
+                        </h4>
                       </div>
-                      <h4 className="text-sm font-bold text-white">{err.chapterName}</h4>
+
+                      <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                        <button
+                          onClick={() => onToggleErrorResolved(err.id)}
+                          className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border ${
+                            err.resolved
+                              ? 'bg-emerald-950/60 border-emerald-700/50 text-emerald-300'
+                              : 'bg-[#080c14] border-white/[0.1] text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {err.resolved && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                          <span>{err.resolved ? 'Resolved' : 'Mark Resolved'}</span>
+                        </button>
+
+                        <button
+                          onClick={() => onDeleteErrorLog(err.id)}
+                          className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-white/[0.05] rounded-xl transition-colors"
+                          title="Delete mistake entry"
+                          aria-label="Delete mistake entry"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-3 self-end sm:self-center">
-                      <button
-                        onClick={() => onToggleErrorResolved(err.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                          err.resolved
-                            ? 'bg-emerald-950 border border-emerald-800 text-emerald-300'
-                            : 'bg-slate-800 border border-slate-700 text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        {err.resolved ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                            Resolved
-                          </>
-                        ) : (
-                          'Mark Resolved'
-                        )}
-                      </button>
+                    {err.questionText && (
+                      <div className="px-4 py-2.5 sm:px-5 border-t border-white/[0.06] text-xs text-slate-300">
+                        <span className="text-slate-400 font-medium mr-1.5">Context:</span>
+                        {err.questionText}
+                      </div>
+                    )}
 
-                      <button
-                        onClick={() => onDeleteErrorLog(err.id)}
-                        className="p-1.5 text-slate-500 hover:text-rose-400 rounded transition-colors"
-                        title="Delete mistake entry"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 border-t border-white/[0.06] divide-y md:divide-y-0 md:divide-x divide-white/[0.06] text-xs bg-white/[0.015]">
+                      <div className="p-3.5 sm:px-5 space-y-1">
+                        <span className="text-[11px] font-semibold text-emerald-400 block">
+                          Correct Concept & Formula
+                        </span>
+                        <p className="text-slate-200 leading-relaxed">{err.correctConcept}</p>
+                      </div>
 
-                  {err.questionText && (
-                    <div className="text-xs text-slate-300 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800/80">
-                      <strong className="text-slate-400 block text-[10px] uppercase tracking-wider mb-1">
-                        Question Context:
-                      </strong>
-                      {err.questionText}
+                      <div className="p-3.5 sm:px-5 space-y-1">
+                        <span className="text-[11px] font-semibold text-amber-400 block">
+                          Action Item
+                        </span>
+                        <p className="text-slate-200 leading-relaxed">{err.actionItem}</p>
+                      </div>
                     </div>
-                  )}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 rounded-xl bg-slate-950/80 border border-emerald-900/30 space-y-1">
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-400 flex items-center gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Correct Concept & Formula
-                      </span>
-                      <p className="text-slate-200">{err.correctConcept}</p>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-slate-950/80 border border-amber-900/30 space-y-1">
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-amber-400 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3" /> Concrete Action Item
-                      </span>
-                      <p className="text-slate-200">{err.actionItem}</p>
-                    </div>
-                  </div>
-                </div>
-              ))
+                  </article>
+                );
+              })
             )}
           </div>
         </div>
       )}
 
       {/* ==================================================== */}
-      {/* MODAL: ADD MOCK TEST */}
+      {/* MODAL: RECORD / EDIT MOCK TEST */}
       {/* ==================================================== */}
       {showAddMockModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
           onClick={() => setShowAddMockModal(false)}
         >
           <div
-            className="bg-[#0c1220] border border-white/[0.1] rounded-2xl sm:rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            className="bg-[#0c1220] border border-white/[0.1] rounded-t-2xl sm:rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 sm:p-5 border-b border-white/[0.08] flex items-center justify-between bg-white/[0.02]">
-              <div className="flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-rose-400" />
-                <h3 className="text-sm sm:text-base font-bold text-white">Record Mock Test</h3>
+            <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-white/[0.08] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400">
+                  <Trophy className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-white">
+                    {editingMockId ? 'Edit Mock Test' : 'Record Mock Test'}
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Log subject scores, question totals, and time spent per section
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddMockModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
+                aria-label="Close modal"
+                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveMockTest} className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 flex-1 custom-scrollbar">
+            <form
+              onSubmit={handleSaveMockTest}
+              className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1"
+            >
               {mockError && (
                 <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -834,194 +1220,325 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Test Name</label>
+              {/* Title & Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Test Name
+                  </label>
                   <input
                     type="text"
                     value={mockTitle}
                     onChange={(e) => setMockTitle(e.target.value)}
                     required
-                    placeholder="e.g. Allen Leader Test 4, JEE Main Shift 1"
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-rose-500/50"
+                    placeholder="e.g. Allen Leader Test 4, JEE Main Jan 27 S1"
+                    className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:ring-1 focus:ring-rose-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Date</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Date</label>
                   <input
                     type="date"
                     value={mockDate}
                     onChange={(e) => setMockDate(e.target.value)}
                     required
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-rose-500/50"
+                    className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono tabular-nums text-white focus:outline-none focus:ring-1 focus:ring-rose-500"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Test Type</label>
+              {/* Paper Format, Timing & Totals */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Format
+                  </label>
                   <select
                     value={mockType}
-                    onChange={(e) => handleMockTypeChange(e.target.value as 'Full 300M Test' | 'Part Test' | 'Subject Mock')}
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-rose-500/50"
+                    onChange={(e) =>
+                      handleMockTypeChange(
+                        e.target.value as 'Full 300M Test' | 'Part Test' | 'Subject Mock'
+                      )
+                    }
+                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-rose-500"
                   >
-                    <option value="Full 300M Test">Full 300M Test</option>
+                    <option value="Full 300M Test">Full 300M</option>
                     <option value="Part Test">Part Test</option>
                     <option value="Subject Mock">Subject Mock</option>
                   </select>
                 </div>
+
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Duration (mins)</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Paper Time (m)
+                  </label>
                   <input
                     type="number"
-                    min="10"
+                    min="5"
                     max="360"
-                    value={mockDuration}
-                    onChange={(e) => setMockDuration(Math.max(0, parseInt(e.target.value) || 0))}
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:border-rose-500/50"
+                    inputMode="numeric"
+                    value={mockDurationStr}
+                    onChange={(e) => setMockDurationStr(e.target.value)}
+                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Max Marks</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-cyan-400" />
+                    <span>Time Taken (m)</span>
+                  </label>
                   <input
                     type="number"
-                    min="10"
-                    max="500"
-                    value={mockMaxScore}
-                    onChange={(e) => setMockMaxScore(Math.max(0, parseInt(e.target.value) || 0))}
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:border-rose-500/50"
+                    min="1"
+                    max="360"
+                    inputMode="numeric"
+                    value={mockTimeTakenStr}
+                    onChange={(e) => setMockTimeTakenStr(e.target.value)}
+                    placeholder={
+                      liveSubjectTimeSum > 0 ? `${liveSubjectTimeSum} (sum)` : 'Optional'
+                    }
+                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Max Marks
+                  </label>
+                  <input
+                    type="number"
+                    min="4"
+                    max="600"
+                    inputMode="numeric"
+                    value={mockMaxScoreStr}
+                    onChange={(e) => setMockMaxScoreStr(e.target.value)}
+                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Total Qs (opt)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="300"
+                    inputMode="numeric"
+                    value={mockTotalQuestionsStr}
+                    onChange={(e) => setMockTotalQuestionsStr(e.target.value)}
+                    placeholder={
+                      liveSubjectTotalQsSum > 0 ? `${liveSubjectTotalQsSum} (sum)` : 'Optional'
+                    }
+                    className="w-full min-h-[40px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
                   />
                 </div>
               </div>
 
-              {/* Subject Breakdown Form */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">Subject Marks (JEE +4 / -1 Rule)</span>
-                  <span className="text-[11px] text-slate-400">Wrong auto-syncs with Attempted − Correct</span>
+              {/* Subject Breakdown Sections (hairline divided, no nested card clutter) */}
+              <div className="border border-white/[0.08] rounded-2xl overflow-hidden divide-y divide-white/[0.08] bg-[#080c14]/60">
+                <div className="px-4 py-2.5 bg-white/[0.02] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">
+                    Subject Breakdown (+4 / -1)
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Leave unused subjects blank for Subject Mocks
+                  </span>
                 </div>
 
                 {(
                   [
                     {
                       label: 'Physics',
-                      metrics: phyMetrics,
-                      setter: setPhyMetrics,
-                      borderClass: 'border-indigo-500/20',
-                      titleClass: 'text-indigo-400',
+                      form: phyForm,
+                      setter: setPhyForm,
+                      parsed: livePhy,
+                      titleClass: 'text-indigo-300',
                     },
                     {
                       label: 'Chemistry',
-                      metrics: chemMetrics,
-                      setter: setChemMetrics,
-                      borderClass: 'border-emerald-500/20',
-                      titleClass: 'text-emerald-400',
+                      form: chemForm,
+                      setter: setChemForm,
+                      parsed: liveChem,
+                      titleClass: 'text-emerald-300',
                     },
                     {
                       label: 'Mathematics',
-                      metrics: mathMetrics,
-                      setter: setMathMetrics,
-                      borderClass: 'border-cyan-500/20',
-                      titleClass: 'text-cyan-400',
+                      form: mathForm,
+                      setter: setMathForm,
+                      parsed: liveMath,
+                      titleClass: 'text-cyan-300',
                     },
                   ] as const
-                ).map(({ label, metrics, setter, borderClass, titleClass }) => {
-                  const subScore = calculateJeeScore(metrics.correct, metrics.wrong);
-                  return (
-                    <div key={label} className={`p-3 bg-slate-950/50 border ${borderClass} rounded-xl space-y-2`}>
-                      <div className="flex items-center justify-between">
-                        <span className={`text-xs font-bold ${titleClass}`}>{label}</span>
-                        <span className="text-[11px] font-mono tabular-nums text-slate-300">
-                          {subScore >= 0 ? `+${subScore}` : subScore} Marks
-                        </span>
+                ).map(({ label, form, setter, parsed, titleClass }) => (
+                  <div key={label} className="p-3.5 sm:px-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className={`text-xs font-bold ${titleClass}`}>{label}</span>
+                      <span className="text-xs font-mono tabular-nums text-slate-300">
+                        {parsed.score >= 0 ? `+${parsed.score}` : parsed.score} Marks
+                        {parsed.timeMinutes ? ` · ${parsed.timeMinutes}m` : ''}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-1">
+                          Total Qs (opt)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="150"
+                          inputMode="numeric"
+                          value={form.totalQuestions}
+                          onChange={(e) =>
+                            updateSubjectForm(setter, 'totalQuestions', e.target.value)
+                          }
+                          placeholder="—"
+                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-slate-200 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                        />
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                        <div>
-                          <span className="text-[10px] text-slate-400 block mb-0.5">Attempted</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            value={metrics.attempted}
-                            onChange={(e) => updateSubjectMetric(setter, 'attempted', parseInt(e.target.value) || 0)}
-                            className="w-full bg-slate-900 border border-white/[0.08] rounded-lg py-1.5 px-2 text-center text-white font-mono tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-emerald-400 block mb-0.5">Correct (+4)</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={metrics.attempted}
-                            value={metrics.correct}
-                            onChange={(e) => updateSubjectMetric(setter, 'correct', parseInt(e.target.value) || 0)}
-                            className="w-full bg-slate-900 border border-white/[0.08] rounded-lg py-1.5 px-2 text-center text-emerald-300 font-mono tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-rose-400 block mb-0.5">Wrong (-1)</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={metrics.attempted}
-                            value={metrics.wrong}
-                            onChange={(e) => updateSubjectMetric(setter, 'wrong', parseInt(e.target.value) || 0)}
-                            className="w-full bg-slate-900 border border-white/[0.08] rounded-lg py-1.5 px-2 text-center text-rose-300 font-mono tabular-nums"
-                          />
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-amber-400 block mb-0.5">Guessed Correct</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={metrics.correct}
-                            value={metrics.guessCorrect}
-                            onChange={(e) => updateSubjectMetric(setter, 'guessCorrect', parseInt(e.target.value) || 0)}
-                            className="w-full bg-slate-900 border border-white/[0.08] rounded-lg py-1.5 px-2 text-center text-amber-300 font-mono tabular-nums"
-                          />
-                        </div>
+
+                      <div>
+                        <label className="text-[10px] text-slate-300 block mb-1">Attempted</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="150"
+                          inputMode="numeric"
+                          value={form.attempted}
+                          onChange={(e) => updateSubjectForm(setter, 'attempted', e.target.value)}
+                          placeholder="0"
+                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.12] rounded-lg px-2 text-center text-white font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-emerald-400 block mb-1">
+                          Correct (+4)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="150"
+                          inputMode="numeric"
+                          value={form.correct}
+                          onChange={(e) => updateSubjectForm(setter, 'correct', e.target.value)}
+                          placeholder="0"
+                          className="w-full min-h-[38px] bg-[#0c1220] border border-emerald-500/25 rounded-lg px-2 text-center text-emerald-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-rose-400 block mb-1">Wrong (-1)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="150"
+                          inputMode="numeric"
+                          value={form.wrong}
+                          onChange={(e) => updateSubjectForm(setter, 'wrong', e.target.value)}
+                          placeholder="0"
+                          className="w-full min-h-[38px] bg-[#0c1220] border border-rose-500/25 rounded-lg px-2 text-center text-rose-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-rose-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-cyan-300 block mb-1">Time (mins)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="300"
+                          inputMode="numeric"
+                          value={form.timeMinutes}
+                          onChange={(e) =>
+                            updateSubjectForm(setter, 'timeMinutes', e.target.value)
+                          }
+                          placeholder="opt"
+                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-cyan-200 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] text-amber-400 block mb-1">
+                          Guessed Right
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="150"
+                          inputMode="numeric"
+                          value={form.guessCorrect}
+                          onChange={(e) =>
+                            updateSubjectForm(setter, 'guessCorrect', e.target.value)
+                          }
+                          className="w-full min-h-[38px] bg-[#0c1220] border border-white/[0.08] rounded-lg px-2 text-center text-amber-300 font-mono tabular-nums focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
                       </div>
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
 
-              {/* Total preview */}
-              <div className="p-3 bg-slate-950/70 rounded-xl border border-white/[0.08] flex justify-between items-center text-xs font-mono tabular-nums">
-                <span className="text-slate-400">Calculated Total:</span>
-                <span className="text-sm sm:text-base font-bold text-cyan-300">
-                  {calculateJeeScore(phyMetrics.correct, phyMetrics.wrong) +
-                    calculateJeeScore(chemMetrics.correct, chemMetrics.wrong) +
-                    calculateJeeScore(mathMetrics.correct, mathMetrics.wrong)}{' '}
-                  / {mockMaxScore} Marks
-                </span>
+              {/* Live Summary Strip */}
+              <div className="p-3.5 bg-[#080c14] rounded-xl border border-white/[0.08] grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+                <div>
+                  <span className="text-[10px] text-slate-400 block font-sans">Total Score</span>
+                  <span className="font-bold text-cyan-300">
+                    {liveTotalScore} / {parseOptInt(mockMaxScoreStr) || 0} Marks
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block font-sans">Attempted</span>
+                  <span className="font-bold text-white">
+                    {liveTotalAttempted}
+                    {livePaperTotalQs ? ` / ${livePaperTotalQs}` : ''} Qs
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block font-sans">Accuracy</span>
+                  <span className="font-bold text-emerald-400">
+                    {liveTotalAttempted > 0
+                      ? Math.round((liveTotalCorrect / liveTotalAttempted) * 100)
+                      : 0}
+                    %
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-400 block font-sans">Time Taken</span>
+                  <span className="font-bold text-white">
+                    {formatDurationMinutes(liveTimeTaken || liveDuration)}
+                  </span>
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Takeaways</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Takeaways & Time Notes
+                </label>
                 <textarea
                   value={mockNotes}
                   onChange={(e) => setMockNotes(e.target.value)}
-                  placeholder="e.g. Physics speed was great; Maths coordinate section took 15 mins extra..."
+                  placeholder="e.g. Chemistry finished in 35 mins; spent too long on 2 tricky Maths integration questions..."
                   rows={2}
-                  className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-rose-500/50"
+                  className="w-full bg-[#080c14] border border-white/[0.08] rounded-xl p-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => setShowAddMockModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/[0.05] rounded-xl transition-colors"
+                  className="min-h-[44px] sm:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/[0.05] rounded-xl transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-rose-600/20 transition-all cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[40px] px-5 py-2 bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs rounded-xl transition-colors"
                 >
-                  Save Mock Result
+                  {editingMockId ? 'Update Mock Test' : 'Save Mock Result'}
                 </button>
               </div>
             </form>
@@ -1034,31 +1551,39 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
       {/* ==================================================== */}
       {showAddErrorModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
           onClick={() => setShowAddErrorModal(false)}
         >
           <div
-            className="bg-[#0c1220] border border-white/[0.1] rounded-2xl sm:rounded-3xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+            className="bg-[#0c1220] border border-white/[0.1] rounded-t-2xl sm:rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-4 sm:p-5 border-b border-white/[0.08] flex items-center justify-between bg-white/[0.02]">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5 text-amber-400" />
-                <h3 className="text-sm sm:text-base font-bold text-white">Log Mistake in Notebook</h3>
+            <div className="px-4 py-3.5 sm:px-6 sm:py-4 border-b border-white/[0.08] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400">
+                  <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <h3 className="text-base font-bold text-white">Log Mistake in Notebook</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddErrorModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
+                aria-label="Close modal"
+                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.05] transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveErrorLog} className="p-4 sm:p-6 overflow-y-auto space-y-3.5 sm:space-y-4 flex-1 custom-scrollbar">
+            <form
+              onSubmit={handleSaveErrorLog}
+              className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1"
+            >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Subject</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Subject
+                  </label>
                   <select
                     value={errorSubject}
                     onChange={(e) => {
@@ -1067,7 +1592,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                       const subCh = sortedChapters.find((c) => c.subject === sub);
                       if (subCh) setErrorChapterId(subCh.id);
                     }}
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                    className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                   >
                     <option value="Physics">Physics</option>
                     <option value="Chemistry">Chemistry</option>
@@ -1076,11 +1601,13 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Error Type</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Error Type
+                  </label>
                   <select
                     value={errorType}
                     onChange={(e) => setErrorType(e.target.value as ErrorType)}
-                    className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                    className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                   >
                     <option value="Conceptual Error">Conceptual Error</option>
                     <option value="Calculation Mistake">Calculation Mistake</option>
@@ -1092,11 +1619,11 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Chapter</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Chapter</label>
                 <select
                   value={errorChapterId}
                   onChange={(e) => setErrorChapterId(e.target.value)}
-                  className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 >
                   {sortedChapters
                     .filter((c) => c.subject === errorSubject)
@@ -1109,7 +1636,7 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Question Source / Reference
                 </label>
                 <input
@@ -1118,12 +1645,12 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                   onChange={(e) => setErrorSource(e.target.value)}
                   required
                   placeholder="e.g. Mock 4 - Q12 or JEE 2024 Jan 27 S1"
-                  className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Question Summary / Trap Description
                 </label>
                 <textarea
@@ -1131,12 +1658,12 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                   onChange={(e) => setErrorQuestionText(e.target.value)}
                   rows={2}
                   placeholder="Describe where you went wrong or the trap in the question..."
-                  className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  className="w-full bg-[#080c14] border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Correct Concept / Standard Formula
                 </label>
                 <textarea
@@ -1145,12 +1672,12 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                   required
                   rows={2}
                   placeholder="e.g. For adiabatic process, T * V^(gamma-1) = constant, not P * V = constant."
-                  className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  className="w-full bg-[#080c14] border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Concrete Action Item
                 </label>
                 <input
@@ -1159,21 +1686,21 @@ export const MockTestsAndErrorLog: React.FC<MockTestsAndErrorLogProps> = ({
                   onChange={(e) => setErrorActionItem(e.target.value)}
                   required
                   placeholder="e.g. Revise adiabatic expansion work formula; solve 5 PYQs."
-                  className="w-full bg-slate-950/80 border border-white/[0.08] rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-amber-500/50"
+                  className="w-full min-h-[42px] bg-[#080c14] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => setShowAddErrorModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/[0.05] rounded-xl transition-colors"
+                  className="min-h-[44px] sm:min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/[0.05] rounded-xl transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[40px] px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition-colors"
                 >
                   Save to Mistake Notebook
                 </button>

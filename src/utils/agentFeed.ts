@@ -187,19 +187,44 @@ export function buildAgentStatusSnapshot(
       }
     : null;
 
-  const recentPracticeSessions = (state.practiceSessions || []).slice(0, 12).map((s) => ({
-    date: s.date,
-    chapterId: s.chapterId,
-    chapterName: s.chapterName,
-    subject: s.subject,
-    type: s.type,
-    source: s.source,
-    attempted: s.attempted,
-    correct: s.correct,
-    accuracy: s.accuracy,
-    score: s.score,
-    genuineSolves: s.genuineSolves,
-  }));
+  const recentPracticeSessions = (state.practiceSessions || []).slice(0, 12).map((s) => {
+    const setSizeTracked =
+      typeof s.totalQuestions === 'number' && s.totalQuestions >= s.attempted && s.totalQuestions > 0;
+    const totalQuestions = setSizeTracked ? s.totalQuestions! : null;
+    const skipped = totalQuestions !== null ? Math.max(0, totalQuestions - s.attempted) : null;
+    const durationMinutes =
+      typeof s.durationMinutes === 'number' && s.durationMinutes > 0 ? s.durationMinutes : null;
+    const avgSecondsPerQuestion =
+      durationMinutes !== null && s.attempted > 0
+        ? Math.round((durationMinutes * 60) / s.attempted)
+        : null;
+    return {
+      date: s.date,
+      chapterId: s.chapterId,
+      chapterName: s.chapterName,
+      subject: s.subject,
+      type: s.type,
+      source: s.source,
+      setSizeTracked,
+      totalQuestions,
+      attempted: s.attempted,
+      skipped,
+      attemptRatePercent:
+        totalQuestions !== null && totalQuestions > 0
+          ? Math.round((s.attempted / totalQuestions) * 100)
+          : null,
+      correct: s.correct,
+      wrong: s.wrong,
+      accuracy: s.accuracy,
+      score: s.score,
+      maxScore: totalQuestions !== null ? totalQuestions * 4 : null,
+      durationMinutes,
+      avgSecondsPerQuestion,
+      genuineSolves: s.genuineSolves,
+      guessCorrect: s.guessCorrect || 0,
+      guessWrong: s.guessWrong || 0,
+    };
+  });
 
   const mocks = state.mockTests || [];
   const totalMocksTaken = mocks.length;
@@ -214,17 +239,51 @@ export function buildAgentStatusSnapshot(
       ? Math.round(mocks.reduce((s, m) => s + m.overallAccuracy, 0) / totalMocksTaken)
       : 0;
 
-  const recentMocks = mocks.slice(0, 8).map((m) => ({
-    title: m.title,
-    date: m.date,
-    testType: m.testType,
-    totalScore: m.totalScore,
-    maxScore: m.maxScore,
-    overallAccuracy: m.overallAccuracy,
-    physicsScore: m.physics?.score ?? 0,
-    chemistryScore: m.chemistry?.score ?? 0,
-    mathsScore: m.maths?.score ?? 0,
-  }));
+  const recentMocks = mocks.slice(0, 8).map((m) => {
+    const subTotalSum =
+      (m.physics?.totalQuestions || 0) +
+      (m.chemistry?.totalQuestions || 0) +
+      (m.maths?.totalQuestions || 0);
+    const totalQuestions =
+      typeof m.totalQuestions === 'number' && m.totalQuestions >= m.totalAttempted
+        ? m.totalQuestions
+        : subTotalSum >= m.totalAttempted && subTotalSum > 0
+        ? subTotalSum
+        : null;
+    const skipped = totalQuestions !== null ? Math.max(0, totalQuestions - m.totalAttempted) : null;
+    const totalGuessCorrect =
+      (m.physics?.guessCorrect || 0) +
+      (m.chemistry?.guessCorrect || 0) +
+      (m.maths?.guessCorrect || 0);
+
+    return {
+      title: m.title,
+      date: m.date,
+      testType: m.testType,
+      durationMinutes: m.durationMinutes,
+      timeTakenMinutes:
+        typeof m.timeTakenMinutes === 'number' && m.timeTakenMinutes > 0
+          ? m.timeTakenMinutes
+          : null,
+      totalQuestions,
+      totalAttempted: m.totalAttempted,
+      skipped,
+      attemptRatePercent:
+        totalQuestions !== null && totalQuestions > 0
+          ? Math.round((m.totalAttempted / totalQuestions) * 100)
+          : null,
+      totalScore: m.totalScore,
+      trueScoreWithoutGuesses: m.totalScore - totalGuessCorrect * 4,
+      maxScore: m.maxScore,
+      overallAccuracy: m.overallAccuracy,
+      physicsScore: m.physics?.score ?? 0,
+      physicsTimeMinutes: m.physics?.timeMinutes ?? null,
+      chemistryScore: m.chemistry?.score ?? 0,
+      chemistryTimeMinutes: m.chemistry?.timeMinutes ?? null,
+      mathsScore: m.maths?.score ?? 0,
+      mathsTimeMinutes: m.maths?.timeMinutes ?? null,
+    };
+  });
 
   const errorLogs = state.errorLogs || [];
   const unresolved = errorLogs.filter((e) => !e.resolved);

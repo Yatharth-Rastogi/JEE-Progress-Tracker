@@ -107,6 +107,7 @@ export default function App() {
   // Quick Log Modal State
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [modalTargetChapterId, setModalTargetChapterId] = useState<string | undefined>(undefined);
+  const [editingPracticeSession, setEditingPracticeSession] = useState<PracticeSession | null>(null);
 
   // Update persistent device outbox whenever a local mutation happens
   const markLocalMutation = (opts?: {
@@ -505,45 +506,103 @@ export default function App() {
 
   // Open Quick Log Modal
   const handleOpenQuickLogModal = (chapterId?: string) => {
+    setEditingPracticeSession(null);
     setModalTargetChapterId(chapterId);
     setIsLogModalOpen(true);
   };
 
-  // Save new Practice Session and increment cumulative stats
-  const handleSavePracticeSession = (sessionData: Omit<PracticeSession, 'id' | 'createdAt'>) => {
-    const newSession: PracticeSession = {
-      ...sessionData,
-      id: 'session-' + Date.now(),
-      createdAt: new Date().toISOString(),
-    };
+  // Open Edit Practice Session Modal
+  const handleOpenEditPracticeSession = (session: PracticeSession) => {
+    setModalTargetChapterId(session.chapterId);
+    setEditingPracticeSession(session);
+    setIsLogModalOpen(true);
+  };
 
+  // Save new or edited Practice Session and keep cumulative chapter stats accurate
+  const handleSavePracticeSession = (
+    sessionData: Omit<PracticeSession, 'id' | 'createdAt'>,
+    existingId?: string
+  ) => {
     markLocalMutation();
     setAppState((prev) => {
+      const oldSession = existingId
+        ? prev.practiceSessions.find((s) => s.id === existingId)
+        : undefined;
+
       const updatedChapters = prev.chapters.map((ch) => {
-        if (ch.id === sessionData.chapterId) {
+        let nextCh = ch;
+
+        // Roll back old session contribution if editing
+        if (oldSession && nextCh.id === oldSession.chapterId) {
+          if (oldSession.type === 'PYQ Practice') {
+            nextCh = {
+              ...nextCh,
+              pyqAttempted: Math.max(0, (nextCh.pyqAttempted || 0) - oldSession.attempted),
+              pyqCorrect: Math.max(0, (nextCh.pyqCorrect || 0) - oldSession.correct),
+              genuineSolves: Math.max(0, (nextCh.genuineSolves || 0) - oldSession.genuineSolves),
+              guessAttempts: Math.max(
+                0,
+                (nextCh.guessAttempts || 0) - (oldSession.guessCorrect + oldSession.guessWrong)
+              ),
+              guessCorrect: Math.max(0, (nextCh.guessCorrect || 0) - oldSession.guessCorrect),
+              guessWrong: Math.max(0, (nextCh.guessWrong || 0) - oldSession.guessWrong),
+            };
+          } else {
+            nextCh = {
+              ...nextCh,
+              basicAttempted: Math.max(0, (nextCh.basicAttempted || 0) - oldSession.attempted),
+              basicCorrect: Math.max(0, (nextCh.basicCorrect || 0) - oldSession.correct),
+            };
+          }
+        }
+
+        // Apply new/updated session contribution
+        if (nextCh.id === sessionData.chapterId) {
           if (sessionData.type === 'PYQ Practice') {
-            return {
-              ...ch,
-              pyqAttempted: (ch.pyqAttempted || 0) + sessionData.attempted,
-              pyqCorrect: (ch.pyqCorrect || 0) + sessionData.correct,
-              genuineSolves: (ch.genuineSolves || 0) + sessionData.genuineSolves,
-              guessAttempts: (ch.guessAttempts || 0) + (sessionData.guessCorrect + sessionData.guessWrong),
-              guessCorrect: (ch.guessCorrect || 0) + sessionData.guessCorrect,
-              guessWrong: (ch.guessWrong || 0) + sessionData.guessWrong,
+            nextCh = {
+              ...nextCh,
+              pyqAttempted: (nextCh.pyqAttempted || 0) + sessionData.attempted,
+              pyqCorrect: (nextCh.pyqCorrect || 0) + sessionData.correct,
+              genuineSolves: (nextCh.genuineSolves || 0) + sessionData.genuineSolves,
+              guessAttempts:
+                (nextCh.guessAttempts || 0) + (sessionData.guessCorrect + sessionData.guessWrong),
+              guessCorrect: (nextCh.guessCorrect || 0) + sessionData.guessCorrect,
+              guessWrong: (nextCh.guessWrong || 0) + sessionData.guessWrong,
               lastUpdated: new Date().toISOString(),
             };
           } else {
-            return {
-              ...ch,
-              basicAttempted: (ch.basicAttempted || 0) + sessionData.attempted,
-              basicCorrect: (ch.basicCorrect || 0) + sessionData.correct,
+            nextCh = {
+              ...nextCh,
+              basicAttempted: (nextCh.basicAttempted || 0) + sessionData.attempted,
+              basicCorrect: (nextCh.basicCorrect || 0) + sessionData.correct,
               lastUpdated: new Date().toISOString(),
             };
           }
         }
-        return ch;
+
+        return nextCh;
       });
 
+      if (oldSession && existingId) {
+        const updatedSession: PracticeSession = {
+          ...sessionData,
+          id: oldSession.id,
+          createdAt: oldSession.createdAt,
+        };
+        return {
+          ...prev,
+          chapters: updatedChapters,
+          practiceSessions: prev.practiceSessions.map((s) =>
+            s.id === existingId ? updatedSession : s
+          ),
+        };
+      }
+
+      const newSession: PracticeSession = {
+        ...sessionData,
+        id: 'session-' + Date.now(),
+        createdAt: new Date().toISOString(),
+      };
       return {
         ...prev,
         chapters: updatedChapters,
@@ -604,6 +663,17 @@ export default function App() {
     setAppState((prev) => ({
       ...prev,
       mockTests: [newTest, ...prev.mockTests],
+    }));
+  };
+
+  // Update Mock Test
+  const handleUpdateMockTest = (testId: string, mockData: Omit<MockTest, 'id' | 'createdAt'>) => {
+    markLocalMutation();
+    setAppState((prev) => ({
+      ...prev,
+      mockTests: prev.mockTests.map((m) =>
+        m.id === testId ? { ...mockData, id: m.id, createdAt: m.createdAt } : m
+      ),
     }));
   };
 
@@ -843,6 +913,7 @@ export default function App() {
           <PracticeView
             practiceSessions={appState.practiceSessions}
             onOpenLogModal={() => handleOpenQuickLogModal()}
+            onEditSession={handleOpenEditPracticeSession}
             onDeleteSession={handleDeletePracticeSession}
           />
         )}
@@ -854,6 +925,7 @@ export default function App() {
             mockTests={appState.mockTests}
             errorLogs={appState.errorLogs}
             onAddMockTest={handleAddMockTest}
+            onUpdateMockTest={handleUpdateMockTest}
             onDeleteMockTest={handleDeleteMockTest}
             onAddErrorLog={handleAddErrorLog}
             onToggleErrorResolved={handleToggleErrorResolved}
@@ -894,9 +966,13 @@ export default function App() {
       {/* Global Quick Practice Logger Modal */}
       <PracticeLoggerModal
         isOpen={isLogModalOpen}
-        onClose={() => setIsLogModalOpen(false)}
+        onClose={() => {
+          setIsLogModalOpen(false);
+          setEditingPracticeSession(null);
+        }}
         chapters={appState.chapters}
         defaultChapterId={modalTargetChapterId}
+        editingSession={editingPracticeSession}
         onSaveSession={handleSavePracticeSession}
       />
 

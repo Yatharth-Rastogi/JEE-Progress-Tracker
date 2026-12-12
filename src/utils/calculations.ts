@@ -165,6 +165,40 @@ export function formatSeconds(totalSeconds: number): string {
 }
 
 /**
+ * Formats a minute duration cleanly (e.g. "45m", "1h 20m", "3h")
+ */
+export function formatDurationMinutes(minutes?: number | null): string {
+  if (typeof minutes !== 'number' || isNaN(minutes) || minutes <= 0) return '';
+  const rounded = Math.round(minutes);
+  const hrs = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  if (hrs === 0) return `${mins}m`;
+  if (mins === 0) return `${hrs}h`;
+  return `${hrs}h ${mins}m`;
+}
+
+/**
+ * Computes and formats average time per attempted question (e.g. "1.8m/Q" or "45s/Q")
+ */
+export function formatQuestionPace(durationMinutes?: number | null, attempted?: number): string {
+  if (
+    typeof durationMinutes !== 'number' ||
+    isNaN(durationMinutes) ||
+    durationMinutes <= 0 ||
+    !attempted ||
+    attempted <= 0
+  ) {
+    return '';
+  }
+  const avgSec = Math.round((durationMinutes * 60) / attempted);
+  if (avgSec < 90) {
+    return `${avgSec}s/Q`;
+  }
+  const avgMins = (durationMinutes / attempted).toFixed(1).replace(/\.0$/, '');
+  return `${avgMins}m/Q`;
+}
+
+/**
  * Safely stringifies an object without throwing TypeError: Converting circular structure to JSON.
  * Ignores circular references and DOM nodes/React fibers.
  */

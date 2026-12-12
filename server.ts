@@ -100,10 +100,41 @@ function formatStatusAsMarkdown(data: any): string {
     lines.push('');
   }
 
+  if (Array.isArray(data?.recentPracticeSessions) && data.recentPracticeSessions.length > 0) {
+    lines.push('## Recent Practice Sessions');
+    for (const p of data.recentPracticeSessions.slice(0, 8)) {
+      const hasFixedSet =
+        typeof p.totalQuestions === 'number' && p.totalQuestions >= p.attempted && p.totalQuestions > 0;
+      const attemptPart = hasFixedSet
+        ? `${p.attempted}/${p.totalQuestions} attempted (${p.skipped ?? Math.max(0, p.totalQuestions - p.attempted)} skipped, ${p.attemptRatePercent ?? Math.round((p.attempted / p.totalQuestions) * 100)}% rate)`
+        : `${p.attempted} attempted (open practice, total set size not logged)`;
+      const scorePart =
+        hasFixedSet && typeof p.maxScore === 'number'
+          ? `${p.score}/${p.maxScore} marks`
+          : `${p.score} marks`;
+      const timePart =
+        typeof p.durationMinutes === 'number' && p.durationMinutes > 0
+          ? ` | ${p.durationMinutes} mins${typeof p.avgSecondsPerQuestion === 'number' ? ` (${p.avgSecondsPerQuestion}s/Q)` : ''}`
+          : '';
+      lines.push(
+        `- ${p.date} · [${p.subject}] ${p.chapterName} (${p.type}, ${p.source}): ${attemptPart} | ${p.correct} right (${p.accuracy}% acc) | ${scorePart}${timePart}`
+      );
+    }
+    lines.push('');
+  }
+
   if (data?.mockTests?.recentMocks?.length) {
     lines.push('## Recent Mock Tests');
     for (const m of data.mockTests.recentMocks.slice(0, 5)) {
-      lines.push(`- ${m.date} · ${m.title} (${m.testType}): ${m.totalScore}/${m.maxScore} (${m.overallAccuracy}% acc)`);
+      const timeUsed = m.timeTakenMinutes || m.durationMinutes;
+      const timeText = timeUsed ? ` | ${timeUsed}m` : '';
+      const qText =
+        typeof m.totalQuestions === 'number' && typeof m.totalAttempted === 'number'
+          ? ` | ${m.totalAttempted}/${m.totalQuestions} Qs`
+          : '';
+      lines.push(
+        `- ${m.date} · ${m.title} (${m.testType}): ${m.totalScore}/${m.maxScore} (${m.overallAccuracy}% acc${qText}${timeText})`
+      );
     }
     lines.push('');
   }
