@@ -7,7 +7,7 @@ import {
   HardDrive, Download, Upload, Trash2, WifiOff, Film
 } from 'lucide-react';
 import { Chapter, VideoBookmark, Subject } from '../types/jee';
-import { extractYouTubeVideoId, formatSeconds } from '../utils/calculations';
+import { extractYouTubeVideoId, formatSeconds, sanitizeHttpUrl } from '../utils/calculations';
 import { getCuratedVideo, getValidVideoUrlForChapter } from '../data/curatedVideos';
 import {
   OfflineVideoMeta,
@@ -273,7 +273,7 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
         playerRef.current = null;
       }
       if (playerContainerRef.current) {
-        playerContainerRef.current.innerHTML = '';
+        playerContainerRef.current.replaceChildren();
       }
       return;
     }
@@ -292,8 +292,12 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
       playerRef.current = null;
     }
 
-    // Insert an unmanaged mount node so React's virtual DOM is completely decoupled from YouTube's iframe replacement
-    playerContainerRef.current.innerHTML = '<div id="yt-player-embed-target" style="width:100%;height:100%;"></div>';
+    // Insert an unmanaged mount node via safe DOM APIs so React's virtual DOM stays decoupled from YouTube's iframe replacement
+    const targetNode = document.createElement('div');
+    targetNode.id = 'yt-player-embed-target';
+    targetNode.style.width = '100%';
+    targetNode.style.height = '100%';
+    playerContainerRef.current.replaceChildren(targetNode);
 
     try {
       playerRef.current = new window.YT.Player('yt-player-embed-target', {
@@ -388,7 +392,7 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
         playerRef.current = null;
       }
       if (playerContainerRef.current) {
-        playerContainerRef.current.innerHTML = '';
+        playerContainerRef.current.replaceChildren();
       }
     };
   }, [apiReady, videoId, currentChapter.id, showOfflinePlayer, isOnline]);
@@ -476,7 +480,7 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
         console.error('Failed to set playback rate:', err);
       }
     }
-    // Also postMessage directly to iframe for maximum compatibility
+    // Also postMessage directly to YouTube iframe with explicit origin
     try {
       const iframe = playerContainerRef.current?.querySelector('iframe');
       if (iframe && iframe.contentWindow) {
@@ -486,7 +490,7 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
             func: 'setPlaybackRate',
             args: [speed],
           }),
-          '*'
+          'https://www.youtube.com'
         );
       }
     } catch (_) {}
@@ -595,9 +599,16 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
   };
 
   const handleSaveUrl = () => {
+    const safeUrl = sanitizeHttpUrl(inputUrl);
+    if (!safeUrl || !extractYouTubeVideoId(safeUrl)) {
+      showToast('Please enter a valid YouTube https:// video URL.', 3500);
+      return;
+    }
+    setInputUrl(safeUrl);
     onUpdateChapter(currentChapter.id, {
-      videoUrl: inputUrl,
+      videoUrl: safeUrl,
     });
+    showToast('Lecture video link saved.', 2500);
   };
 
   const handleAddBookmark = () => {
@@ -885,16 +896,20 @@ export const YouTubeTracker: React.FC<YouTubeTrackerProps> = ({
                 placeholder="Paste YouTube Lecture / One-Shot URL (e.g. https://www.youtube.com/watch?v=...)"
                 className="w-full min-h-[44px] sm:min-h-0 bg-[#080c14] border border-white/[0.08] text-slate-100 rounded-xl pl-3 pr-20 py-2 text-xs focus:outline-none focus:ring-1 focus:ring-cyan-500 font-mono"
               />
-              {inputUrl && (
-                <a
-                  href={inputUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-400 text-[11px] flex items-center gap-1 bg-white/[0.04] hover:bg-white/[0.08] px-2 py-1 rounded-lg border border-white/[0.08] transition-colors"
-                >
-                  Open <ExternalLink className="w-3 h-3" />
-                </a>
-              )}
+              {(() => {
+                const safeInputUrl = sanitizeHttpUrl(inputUrl);
+                if (!safeInputUrl) return null;
+                return (
+                  <a
+                    href={safeInputUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-cyan-400 text-[11px] flex items-center gap-1 bg-white/[0.04] hover:bg-white/[0.08] px-2 py-1 rounded-lg border border-white/[0.08] transition-colors"
+                  >
+                    Open <ExternalLink className="w-3 h-3" />
+                  </a>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-2 sm:flex items-center gap-2">

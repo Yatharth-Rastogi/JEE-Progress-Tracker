@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { AppState } from '../types/jee';
-import { safeJsonStringify } from '../utils/calculations';
+import { safeJsonStringify, sanitizeHttpUrl, stripUnsafeObjectKeys } from '../utils/calculations';
 import { mergeLoadedChaptersWithMaster } from '../data/syllabus';
 import {
   estimateStatePayloadBytes,
@@ -125,10 +125,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
   }, []);
 
   const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const agentEndpointUrl = agentConfig
-    ? `${appOrigin}/api/agent/status?key=${agentConfig.token}`
-    : '';
-  const agentBearerEndpointUrl = `${appOrigin}/api/agent/status`;
+  const agentEndpointUrl = `${appOrigin}/api/agent/status`;
   const openApiSchemaUrl = `${appOrigin}/api/agent/openapi.json`;
 
   const handleCopyText = async (id: string, text: string) => {
@@ -160,7 +157,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
         appState
       );
       onUpdateAgentConfig?.(nextCfg);
-      setShowTokenValue(true);
+      setShowTokenValue(false);
       setTestPreviewJson(null);
       showNotification(
         'success',
@@ -274,25 +271,52 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (file.size > 5 * 1024 * 1024) {
+      showNotification('error', 'Backup file is too large (max 5 MB).');
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
         const content = event.target?.result as string;
-        const parsed = JSON.parse(content) as AppState;
+        const parsedRaw = JSON.parse(content);
+        if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+          throw new Error('Invalid JSON backup root object.');
+        }
+        const parsed = stripUnsafeObjectKeys(parsedRaw) as Partial<AppState>;
 
-        // Basic schema validation
+        // Strict schema & URL sanitization
         if (!parsed.chapters || !Array.isArray(parsed.chapters) || parsed.chapters.length === 0) {
           throw new Error('Invalid JSON format: chapters array missing or empty.');
         }
 
-        // Auto-heal any chapters, ensure 100% unique IDs, and merge with master syllabus
-        const mergedChapters = mergeLoadedChaptersWithMaster(parsed.chapters);
+        const mergedChapters = mergeLoadedChaptersWithMaster(parsed.chapters).map((ch) => ({
+          ...ch,
+          videoUrl: sanitizeHttpUrl(ch.videoUrl) || ch.videoUrl,
+        }));
+
+        const targetYear =
+          typeof parsed.targetExamYear === 'number' && parsed.targetExamYear >= 2020 && parsed.targetExamYear <= 2040
+            ? Math.round(parsed.targetExamYear)
+            : appState.targetExamYear;
+        const dailyGoal =
+          typeof parsed.dailyGoalQuestions === 'number' && parsed.dailyGoalQuestions >= 1 && parsed.dailyGoalQuestions <= 500
+            ? Math.round(parsed.dailyGoalQuestions)
+            : appState.dailyGoalQuestions;
+
         const healedState: AppState = {
-          ...parsed,
           chapters: mergedChapters,
-          practiceSessions: parsed.practiceSessions || [],
-          mockTests: parsed.mockTests || [],
-          errorLogs: parsed.errorLogs || [],
+          practiceSessions: Array.isArray(parsed.practiceSessions) ? parsed.practiceSessions : [],
+          mockTests: Array.isArray(parsed.mockTests) ? parsed.mockTests : [],
+          errorLogs: Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [],
+          targetExamYear: targetYear,
+          dailyGoalQuestions: dailyGoal,
+          activeChapterIdForStudyRoom:
+            typeof parsed.activeChapterIdForStudyRoom === 'string' && parsed.activeChapterIdForStudyRoom.trim()
+              ? parsed.activeChapterIdForStudyRoom.slice(0, 64)
+              : 'phy-02',
         };
 
         onRestoreState(healedState);
@@ -825,16 +849,14 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
                 </div>
               </div>
 
-              {/* Direct URL row */}
+              {/* Header Endpoint URL row (never embeds secret key in URL) */}
               <div className="space-y-1">
                 <label className="text-[11px] text-slate-400 font-medium block">
-                  One-Link Status URL (Give this URL directly to bots or scripts)
+                  Agent API Endpoint URL (Send your key via <code className="text-cyan-300">Authorization: Bearer</code> or <code className="text-cyan-300">x-api-key</code> header)
                 </label>
                 <div className="flex items-stretch gap-2">
                   <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 truncate flex items-center">
-                    {showTokenValue
-                      ? agentEndpointUrl
-                      : `${agentBearerEndpointUrl}?key=${agentConfig.token.slice(0, 8)}••••`}
+                    {agentEndpointUrl}
                   </div>
                   <button
                     type="button"
@@ -928,7 +950,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const promptText = `You are my JEE Main & Advanced study coach. You can fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}\n\nTip: Append &format=markdown for a concise briefing, or &subject=Physics (or Chemistry / Mathematics) to focus on one subject.`;
+                    const promptText = `You are my JEE Main & Advanced study coach. Fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, video durations, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}?format=markdown&section=all\n\nSend header:\nAuthorization: Bearer ${agentConfig.token}\n(Never place the API key in the URL query string. Append &subject=Physics, Chemistry, or Mathematics to filter by subject.)`;
                     void handleCopyText('prompt', promptText);
                   }}
                   className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 transition-all"

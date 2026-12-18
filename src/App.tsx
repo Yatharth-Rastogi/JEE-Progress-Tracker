@@ -44,11 +44,13 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 const STORAGE_KEY = 'jee_mastery_tracker_state_v2';
+const LAST_UID_STORAGE_KEY = 'jee_mastery_last_uid_v1';
 
 export default function App() {
   const isOnline = useOnlineStatus();
 
   // User Authentication & Cloud Sync State
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -258,8 +260,26 @@ export default function App() {
     try {
       setIsSyncing(true);
       const cloudData = await loadProgressFromCloud(firebaseUser);
-      const latestLocal = appStateRef.current;
-      const currentOutbox = outboxRef.current;
+      let previousOwnerUid: string | null = null;
+      try {
+        previousOwnerUid = localStorage.getItem(LAST_UID_STORAGE_KEY);
+      } catch {}
+      const isAccountSwitch = Boolean(previousOwnerUid && previousOwnerUid !== firebaseUser.uid);
+
+      const latestLocal = isAccountSwitch
+        ? {
+            ...INITIAL_APP_STATE,
+            chapters: JSON.parse(JSON.stringify(MASTER_SYLLABUS)),
+          }
+        : appStateRef.current;
+      const currentOutbox = isAccountSwitch ? { ...EMPTY_SYNC_OUTBOX } : outboxRef.current;
+
+      if (isAccountSwitch) {
+        clearSyncOutbox();
+      }
+      try {
+        localStorage.setItem(LAST_UID_STORAGE_KEY, firebaseUser.uid);
+      } catch {}
 
       if (cloudData && cloudData.chapters && cloudData.chapters.length > 0) {
         const { mergedState, shouldPushToCloud } = reconcileOfflineAndCloudState(
@@ -295,6 +315,9 @@ export default function App() {
         }
       } else {
         // First-time cloud sync (or cloud had no doc): push local data up
+        if (isAccountSwitch) {
+          setAppState(latestLocal);
+        }
         const res = await saveProgressToCloud(firebaseUser, latestLocal);
         hasReconciledCloudRef.current = true;
         if (!res.queuedOffline) {
@@ -345,6 +368,7 @@ export default function App() {
     validateFirestoreConnection();
     const unsubscribe = subscribeToAuth(async (firebaseUser) => {
       setUser(firebaseUser);
+      setAuthReady(true);
       if (firebaseUser && !hasReconciledCloudRef.current && isOnlineRef.current) {
         await restoreUserDataFromCloud(firebaseUser, {
           showReconnectedBanner: outboxRef.current.pendingSync,
@@ -357,7 +381,7 @@ export default function App() {
 
   // Automatically reconcile & flush offline queue when internet connectivity returns
   useEffect(() => {
-    if (!isOnline || !user) return;
+    if (!authReady || !isOnline || !user) return;
     if (!hasReconciledCloudRef.current) {
       void restoreUserDataFromCloud(user, {
         silent: !outboxRef.current.pendingSync,
@@ -369,7 +393,7 @@ export default function App() {
         showReconnectedBanner: true,
       });
     }
-  }, [isOnline, user]);
+  }, [authReady, isOnline, user]);
 
   // Persist appState immediately to localStorage + IndexedDB on every change
   useEffect(() => {

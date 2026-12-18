@@ -102,6 +102,28 @@ export function isYouTubeHostUrl(rawUrl: string): boolean {
   }
 }
 
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host === '0.0.0.0' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) {
+    return true;
+  }
+  const match172 = host.match(/^172\.(\d{1,3})\./);
+  if (match172) {
+    const secondOctet = Number(match172[1]);
+    if (secondOctet >= 16 && secondOctet <= 31) return true;
+  }
+  return false;
+}
+
 export async function downloadOfflineVideoFromUrl(
   chapterId: string,
   rawUrl: string,
@@ -120,8 +142,12 @@ export async function downloadOfflineVideoFromUrl(
     throw new Error('Invalid URL format. Include https:// at the start.');
   }
 
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Only HTTP/HTTPS video URLs can be downloaded.');
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Only secure HTTPS video URLs can be downloaded.');
+  }
+
+  if (isPrivateOrLocalHost(parsed.hostname)) {
+    throw new Error('Local or private network URLs are blocked for security.');
   }
 
   if (isYouTubeHostUrl(trimmed)) {

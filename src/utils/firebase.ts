@@ -178,21 +178,22 @@ export async function signInWithGoogle(): Promise<User | null> {
     const result = await signInWithPopup(auth, googleProvider);
     const user = result.user;
 
-    // Record user profile document
+    // Record user profile document without overwriting immutable createdAt on repeat sign-ins
     try {
       const userRef = doc(db, 'users', user.uid);
-      await setDoc(
-        userRef,
-        {
-          uid: user.uid,
-          email: user.email || '',
-          displayName: user.displayName || 'JEE Aspirant',
-          photoURL: user.photoURL || '',
-          lastSyncedAt: new Date().toISOString(),
-          createdAt: user.metadata.creationTime || new Date().toISOString(),
-        },
-        { merge: true }
-      );
+      const existingSnap = await getDoc(userRef);
+      const now = new Date().toISOString();
+      const profileUpdate: Record<string, string> = {
+        uid: user.uid,
+        email: (user.email || '').slice(0, 320),
+        displayName: (user.displayName || 'JEE Aspirant').slice(0, 200),
+        photoURL: (user.photoURL || '').slice(0, 2048),
+        lastSyncedAt: now,
+      };
+      if (!existingSnap.exists()) {
+        profileUpdate.createdAt = user.metadata.creationTime || now;
+      }
+      await setDoc(userRef, profileUpdate, { merge: true });
     } catch (profileErr) {
       console.warn('Could not save user profile record:', profileErr);
     }
@@ -226,6 +227,9 @@ export async function saveProgressToCloud(
   state: AppState
 ): Promise<{ syncedAt: string; queuedOffline: boolean }> {
   if (!user || !user.uid) throw new Error('User must be signed in to save progress to cloud.');
+  if (user.emailVerified === false) {
+    throw new Error('Your account email must be verified before saving to Cloud Firestore.');
+  }
 
   const path = `users/${user.uid}/progress/state`;
   const progressRef = doc(db, 'users', user.uid, 'progress', 'state');
@@ -237,9 +241,9 @@ export async function saveProgressToCloud(
     practiceSessions: safeJsonStringify(state.practiceSessions || []),
     mockTests: safeJsonStringify(state.mockTests || []),
     errorLogs: safeJsonStringify(state.errorLogs || []),
-    targetExamYear: state.targetExamYear || 2026,
-    dailyGoalQuestions: state.dailyGoalQuestions || 40,
-    activeChapterIdForStudyRoom: state.activeChapterIdForStudyRoom || 'phy-02',
+    targetExamYear: Math.min(2040, Math.max(2020, Math.round(state.targetExamYear || 2026))),
+    dailyGoalQuestions: Math.min(500, Math.max(1, Math.round(state.dailyGoalQuestions || 40))),
+    activeChapterIdForStudyRoom: (state.activeChapterIdForStudyRoom || 'phy-02').slice(0, 64),
     lastSyncedAt: now,
   };
 
@@ -263,7 +267,7 @@ export async function saveProgressToCloud(
 
     try {
       const userRef = doc(db, 'users', user.uid);
-      await setDoc(userRef, { lastSyncedAt: now }, { merge: true });
+      await setDoc(userRef, { uid: user.uid, lastSyncedAt: now }, { merge: true });
     } catch (_) {}
 
     return { syncedAt: now, queuedOffline: false };
@@ -388,6 +392,9 @@ export async function publishAgentFeed(
   state: AppState
 ): Promise<string> {
   if (!user || !user.uid) throw new Error('Sign in required to publish Agent API feed.');
+  if (user.emailVerified === false) {
+    throw new Error('Verified email required to publish Agent API feed.');
+  }
   const now = new Date().toISOString();
   const payloadJson = buildAgentStatusSnapshot(state, {
     includeNotes: config.includeNotes,

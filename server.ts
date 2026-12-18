@@ -21,29 +21,56 @@ function loadFirebaseConfig(): FirebaseAppletConfig {
 
 const firebaseConfig = loadFirebaseConfig();
 const TOKEN_REGEX = /^[a-zA-Z0-9_-]{32,128}$/;
+const VALID_SECTIONS = new Set([
+  'all',
+  'overview',
+  'subjects',
+  'priorities',
+  'revisions',
+  'practice',
+  'mocks',
+  'errors',
+  'notes',
+  'chapters',
+]);
+const VALID_SUBJECTS = new Set(['Physics', 'Chemistry', 'Mathematics']);
+const VALID_FORMATS = new Set(['json', 'markdown', 'md', 'text']);
 
-function setAgentCorsHeaders(res: Response): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, x-api-key, Content-Type');
-  res.setHeader('Cache-Control', 'no-store');
+interface RateBucket {
+  count: number;
+  resetAt: number;
 }
 
-function extractApiToken(req: Request): string | null {
-  const authHeader = req.headers.authorization;
-  if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
-    const candidate = authHeader.slice(7).trim();
-    if (candidate) return candidate;
+const apiRateBuckets = new Map<string, RateBucket>();
+const authFailureBuckets = new Map<string, RateBucket>();
+
+function consumeRateBucket(
+  buckets: Map<string, RateBucket>,
+  key: string,
+  limit: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (buckets.size > 5000) {
+    for (const [k, v] of buckets.entries()) {
+      if (v.resetAt <= now) buckets.delete(k);
+    }
   }
-  const headerKey = req.headers['x-api-key'];
-  if (typeof headerKey === 'string' && headerKey.trim()) {
-    return headerKey.trim();
+  const existing = buckets.get(key);
+  if (!existing || existing.resetAt <= now) {
+    buckets.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
   }
-  const queryKey = req.query.key ?? req.query.token;
-  if (typeof queryKey === 'string' && queryKey.trim()) {
-    return queryKey.trim();
+  existing.count += 1;
+  if (existing.count > limit) {
+    const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+    return { allowed: false, retryAfterSec };
   }
-  return null;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function getClientIp(req: Request): string {
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 function getBaseUrl(req: Request): string {
@@ -52,6 +79,84 @@ function getBaseUrl(req: Request): string {
   const host = req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000';
   const resolvedHost = typeof host === 'string' ? host.split(',')[0].trim() : String(host);
   return `${proto}://${resolvedHost}`;
+}
+
+function isOriginAllowed(originHeader: string | undefined, req: Request): boolean {
+  if (!originHeader) return false;
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(originHeader);
+  } catch {
+    return false;
+  }
+  if (parsedOrigin.protocol !== 'https:' && parsedOrigin.protocol !== 'http:') {
+    return false;
+  }
+  const normalizedOrigin = parsedOrigin.origin;
+
+  try {
+    if (normalizedOrigin === new URL(getBaseUrl(req)).origin) {
+      return true;
+    }
+  } catch {}
+
+  if (process.env.APP_URL) {
+    try {
+      if (normalizedOrigin === new URL(process.env.APP_URL).origin) {
+        return true;
+      }
+    } catch {}
+  }
+
+  if (process.env.ALLOWED_ORIGINS) {
+    const customAllowed = process.env.ALLOWED_ORIGINS.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const candidate of customAllowed) {
+      try {
+        if (normalizedOrigin === new URL(candidate).origin) {
+          return true;
+        }
+      } catch {}
+    }
+  }
+
+  if (
+    process.env.NODE_ENV !== 'production' &&
+    (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+function setAgentCorsHeaders(req: Request, res: Response): void {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  if (origin && isOriginAllowed(origin, req)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, x-api-key, Content-Type');
+  res.setHeader('Cache-Control', 'no-store');
+}
+
+function extractApiToken(req: Request): { token: string | null; usedQueryParam: boolean } {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')) {
+    const candidate = authHeader.slice(7).trim();
+    if (candidate) return { token: candidate, usedQueryParam: false };
+  }
+  const headerKey = req.headers['x-api-key'];
+  if (typeof headerKey === 'string' && headerKey.trim()) {
+    return { token: headerKey.trim(), usedQueryParam: false };
+  }
+  const queryKey = req.query.key ?? req.query.token;
+  if (queryKey !== undefined) {
+    return { token: null, usedQueryParam: true };
+  }
+  return { token: null, usedQueryParam: false };
 }
 
 function formatStatusAsMarkdown(data: any): string {
@@ -262,19 +367,59 @@ function filterPayload(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
+  // Baseline security headers (iframe-compatible for AI Studio preview, popup-compatible for Google Sign-In)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    const proto =
+      typeof req.headers['x-forwarded-proto'] === 'string'
+        ? req.headers['x-forwarded-proto'].split(',')[0].trim()
+        : req.protocol;
+    if (proto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Rate limit all /api/* routes to prevent abuse and Firestore quota exhaustion
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const clientIp = getClientIp(req);
+    const { allowed, retryAfterSec } = consumeRateBucket(apiRateBuckets, clientIp, 60, 60_000);
+    if (!allowed) {
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: 'Too many API requests. Please wait a moment and try again.',
+      });
+      return;
+    }
+    next();
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, service: 'jee-mastery-agent-api' });
   });
 
-  app.options('/api/agent/*', (_req: Request, res: Response) => {
-    setAgentCorsHeaders(res);
-    res.status(204).end();
+  app.use('/api/agent', (req: Request, res: Response, next: NextFunction) => {
+    setAgentCorsHeaders(req, res);
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
   });
 
   app.get('/api/agent/openapi.json', (req: Request, res: Response) => {
-    setAgentCorsHeaders(res);
     const serverUrl = getBaseUrl(req);
     res.json({
       openapi: '3.1.0',
@@ -285,7 +430,7 @@ async function startServer() {
           'Read-only API allowing AI study coaches and automation agents to inspect a student’s live JEE Main & Advanced preparation status, weak chapters, mock scores, revision backlog, and mistake log.',
       },
       servers: [{ url: serverUrl }],
-      security: [{ bearerAuth: [] }, { apiKeyHeader: [] }, { tokenQuery: [] }],
+      security: [{ bearerAuth: [] }, { apiKeyHeader: [] }],
       components: {
         securitySchemes: {
           bearerAuth: {
@@ -297,11 +442,6 @@ async function startServer() {
             type: 'apiKey',
             in: 'header',
             name: 'x-api-key',
-          },
-          tokenQuery: {
-            type: 'apiKey',
-            in: 'query',
-            name: 'key',
           },
         },
       },
@@ -348,14 +488,20 @@ async function startServer() {
               '200': {
                 description: 'Live JEE preparation status payload.',
               },
+              '400': {
+                description: 'Invalid query parameter or API key format.',
+              },
               '401': {
-                description: 'Missing API key.',
+                description: 'Missing API key header.',
               },
               '403': {
                 description: 'Agent API access is currently paused by the student.',
               },
               '404': {
                 description: 'Invalid or revoked API key.',
+              },
+              '429': {
+                description: 'Rate limit exceeded.',
               },
             },
           },
@@ -365,21 +511,68 @@ async function startServer() {
   });
 
   const handleAgentStatus = async (req: Request, res: Response, _next: NextFunction) => {
-    setAgentCorsHeaders(res);
+    const clientIp = getClientIp(req);
+    const { token, usedQueryParam } = extractApiToken(req);
 
-    const token = extractApiToken(req);
+    if (usedQueryParam && !token) {
+      consumeRateBucket(authFailureBuckets, clientIp, 15, 300_000);
+      res.status(401).json({
+        error: 'URL query-string keys are disabled for security.',
+        hint: 'Pass your key in Authorization: Bearer <token> or x-api-key header.',
+      });
+      return;
+    }
+
     if (!token) {
+      consumeRateBucket(authFailureBuckets, clientIp, 15, 300_000);
       res.status(401).json({
         error: 'Missing Agent API key.',
-        hint: 'Pass your key in Authorization: Bearer <token>, x-api-key header, or ?key=<token>.',
+        hint: 'Pass your key in Authorization: Bearer <token> or x-api-key header.',
       });
       return;
     }
 
     if (!TOKEN_REGEX.test(token)) {
+      const failCheck = consumeRateBucket(authFailureBuckets, clientIp, 15, 300_000);
+      if (!failCheck.allowed) {
+        res.setHeader('Retry-After', String(failCheck.retryAfterSec));
+        res.status(429).json({ error: 'Too many invalid authentication attempts. Please try again later.' });
+        return;
+      }
       res.status(400).json({
         error: 'Invalid Agent API key format.',
       });
+      return;
+    }
+
+    // Strict validation of query parameters before hitting upstream Firestore
+    if (req.query.section !== undefined && typeof req.query.section !== 'string') {
+      res.status(400).json({ error: 'Invalid section parameter.' });
+      return;
+    }
+    if (req.query.subject !== undefined && typeof req.query.subject !== 'string') {
+      res.status(400).json({ error: 'Invalid subject parameter.' });
+      return;
+    }
+    if (req.query.format !== undefined && typeof req.query.format !== 'string') {
+      res.status(400).json({ error: 'Invalid format parameter.' });
+      return;
+    }
+
+    const section = typeof req.query.section === 'string' ? req.query.section.toLowerCase() : 'all';
+    const subject = typeof req.query.subject === 'string' ? req.query.subject : undefined;
+    const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'json';
+
+    if (!VALID_SECTIONS.has(section)) {
+      res.status(400).json({ error: 'Unsupported section parameter.' });
+      return;
+    }
+    if (subject !== undefined && !VALID_SUBJECTS.has(subject)) {
+      res.status(400).json({ error: 'Unsupported subject parameter.' });
+      return;
+    }
+    if (!VALID_FORMATS.has(format)) {
+      res.status(400).json({ error: 'Unsupported format parameter.' });
       return;
     }
 
@@ -394,9 +587,16 @@ async function startServer() {
       const upstream = await fetch(firestoreUrl, {
         method: 'GET',
         headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
       });
 
       if (upstream.status === 404) {
+        const failCheck = consumeRateBucket(authFailureBuckets, clientIp, 15, 300_000);
+        if (!failCheck.allowed) {
+          res.setHeader('Retry-After', String(failCheck.retryAfterSec));
+          res.status(429).json({ error: 'Too many invalid key lookups. Please try again later.' });
+          return;
+        }
         res.status(404).json({
           error: 'Agent API key not found or has been revoked.',
         });
@@ -404,8 +604,7 @@ async function startServer() {
       }
 
       if (!upstream.ok) {
-        const text = await upstream.text().catch(() => '');
-        console.error('Firestore REST lookup failed:', upstream.status, text);
+        console.error('Firestore REST lookup failed with status:', upstream.status);
         res.status(502).json({
           error: 'Unable to fetch student status feed at the moment.',
         });
@@ -442,10 +641,6 @@ async function startServer() {
       const parsedPayload = JSON.parse(rawPayload);
       parsedPayload.syncedAt = fields.updatedAt?.timestampValue || parsedPayload.generatedAt || null;
 
-      const section = typeof req.query.section === 'string' ? req.query.section.toLowerCase() : 'all';
-      const subject = typeof req.query.subject === 'string' ? req.query.subject : undefined;
-      const format = typeof req.query.format === 'string' ? req.query.format.toLowerCase() : 'json';
-
       const filtered = filterPayload(parsedPayload, section, subject);
 
       if (format === 'markdown' || format === 'md' || format === 'text') {
@@ -455,14 +650,23 @@ async function startServer() {
       }
 
       res.json(filtered);
-    } catch (err) {
-      console.error('Agent API error:', err);
+    } catch (err: any) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        res.status(504).json({ error: 'Upstream status lookup timed out.' });
+        return;
+      }
+      console.error('Agent API error:', err?.message || 'Unknown error');
       res.status(500).json({ error: 'Internal server error fetching student status.' });
     }
   };
 
   app.get('/api/agent/status', handleAgentStatus);
   app.get('/api/agent/summary', handleAgentStatus);
+
+  // Unknown /api/* routes return JSON 404 rather than HTML fallback
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
 
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -494,14 +698,21 @@ async function startServer() {
   } else {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (req: Request, res: Response, next: NextFunction) => {
-      if (req.path.startsWith('/api/')) {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) {
         next();
         return;
       }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  // Final error handler to prevent leaking stack traces
+  app.use((_err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Unexpected server error.' });
+    }
+  });
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {

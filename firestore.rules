@@ -34,10 +34,60 @@ service cloud.firestore {
       return id is string && id.size() >= 32 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'lastSyncedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'lastSyncedAt', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.lastSyncedAt is string
+        && data.lastSyncedAt.size() >= 1
+        && data.lastSyncedAt.size() <= 64
+        && (!('email' in data) || (data.email is string && data.email.size() <= 320))
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 200))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2048))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidUserProgress(data) {
+      return data.keys().hasAll([
+          'uid',
+          'chapters',
+          'practiceSessions',
+          'mockTests',
+          'errorLogs',
+          'targetExamYear',
+          'dailyGoalQuestions',
+          'activeChapterIdForStudyRoom',
+          'lastSyncedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'chapters',
+          'practiceSessions',
+          'mockTests',
+          'errorLogs',
+          'targetExamYear',
+          'dailyGoalQuestions',
+          'activeChapterIdForStudyRoom',
+          'lastSyncedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.chapters is string && data.chapters.size() <= 900000
+        && data.practiceSessions is string && data.practiceSessions.size() <= 500000
+        && data.mockTests is string && data.mockTests.size() <= 300000
+        && data.errorLogs is string && data.errorLogs.size() <= 300000
+        && (data.chapters.size() + data.practiceSessions.size() + data.mockTests.size() + data.errorLogs.size()) <= 980000
+        && data.targetExamYear is number && data.targetExamYear >= 2020 && data.targetExamYear <= 2040
+        && data.dailyGoalQuestions is number && data.dailyGoalQuestions >= 1 && data.dailyGoalQuestions <= 500
+        && data.activeChapterIdForStudyRoom is string && data.activeChapterIdForStudyRoom.size() >= 1 && data.activeChapterIdForStudyRoom.size() <= 64
+        && data.lastSyncedAt is string && data.lastSyncedAt.size() >= 1 && data.lastSyncedAt.size() <= 64;
+    }
+
     function isValidAgentConfig(data) {
       return data.keys().hasAll(['uid', 'token', 'enabled', 'includeNotes', 'includeErrorLogs', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'token', 'enabled', 'includeNotes', 'includeErrorLogs', 'createdAt', 'lastPublishedAt', 'updatedAt'])
-        && data.uid is string
+        && isValidId(data.uid)
         && data.uid == request.auth.uid
         && isValidTokenId(data.token)
         && data.enabled is bool
@@ -53,7 +103,7 @@ service cloud.firestore {
     function isValidAgentFeed(data) {
       return data.keys().hasAll(['ownerUid', 'enabled', 'schemaVersion', 'payloadJson', 'updatedAt'])
         && data.keys().hasOnly(['ownerUid', 'enabled', 'schemaVersion', 'payloadJson', 'updatedAt'])
-        && data.ownerUid is string
+        && isValidId(data.ownerUid)
         && data.ownerUid == request.auth.uid
         && data.enabled is bool
         && data.schemaVersion is string
@@ -67,13 +117,44 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
-      allow create, update: if isOwner(userId) && isValidId(userId);
-      allow delete: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId)
+        && isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming());
+      allow update: if isOwner(userId)
+        && isEmailVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'lastSyncedAt']);
+      allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId);
 
       match /progress/{progressId} {
-        allow get, list: if isOwner(userId) && isValidId(userId);
-        allow create, update: if isOwner(userId) && isValidId(userId) && isValidId(progressId);
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(progressId);
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(progressId);
+        allow list: if false;
+        allow create: if isOwner(userId)
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(progressId)
+          && isValidUserProgress(incoming());
+        allow update: if isOwner(userId)
+          && isEmailVerified()
+          && isValidId(userId)
+          && isValidId(progressId)
+          && isValidUserProgress(incoming())
+          && incoming().uid == existing().uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'chapters',
+            'practiceSessions',
+            'mockTests',
+            'errorLogs',
+            'targetExamYear',
+            'dailyGoalQuestions',
+            'activeChapterIdForStudyRoom',
+            'lastSyncedAt'
+          ]);
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(progressId);
       }
 
       match /agentConfig/{configId} {
@@ -94,7 +175,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['token', 'enabled', 'includeNotes', 'includeErrorLogs', 'lastPublishedAt', 'updatedAt'])
           && incoming().updatedAt == request.time;
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(configId);
+        allow delete: if isOwner(userId) && isEmailVerified() && isValidId(userId) && isValidId(configId);
       }
     }
 

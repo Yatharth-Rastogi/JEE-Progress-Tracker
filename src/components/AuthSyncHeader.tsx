@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from 'firebase/auth';
 import { LogOut, ShieldCheck, CheckCircle2, AlertCircle, RefreshCw, WifiOff, CloudUpload } from 'lucide-react';
+import { sanitizeHttpUrl } from '../utils/calculations';
 
 interface AuthSyncHeaderProps {
   user: User | null;
@@ -121,18 +122,24 @@ export const AuthSyncHeader: React.FC<AuthSyncHeaderProps> = ({
         title="Google Account & Cloud Auto-Sync"
       >
         {/* User Avatar */}
-        {user.photoURL ? (
-          <img
-            src={user.photoURL}
-            alt={user.displayName || 'User'}
-            className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg object-cover ring-1 ring-white/10 shrink-0"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-500 text-slate-950 font-bold text-[10px] sm:text-xs flex items-center justify-center shrink-0">
-            {(user.displayName || user.email || 'U')[0].toUpperCase()}
-          </div>
-        )}
+        {(() => {
+          const safePhotoUrl = sanitizeHttpUrl(user.photoURL);
+          if (safePhotoUrl) {
+            return (
+              <img
+                src={safePhotoUrl}
+                alt={user.displayName || 'User'}
+                className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg object-cover ring-1 ring-white/10 shrink-0"
+                referrerPolicy="no-referrer"
+              />
+            );
+          }
+          return (
+            <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-500 text-slate-950 font-bold text-[10px] sm:text-xs flex items-center justify-center shrink-0">
+              {(user.displayName || user.email || 'U')[0].toUpperCase()}
+            </div>
+          );
+        })()}
 
         <div className="hidden lg:block max-w-[90px] truncate font-medium text-xs text-slate-200">
           {user.displayName || user.email?.split('@')[0]}

@@ -379,3 +379,42 @@ export function getUtf8ByteSize(str: string): number {
   return str.length;
 }
 
+/**
+ * Validates and normalizes an external URL, strictly permitting only http: and https: schemes
+ * to block javascript:, data:, vbscript:, and file: injection vectors.
+ */
+export function sanitizeHttpUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Recursively clones plain JSON data while stripping prototype-polluting keys
+ */
+export function stripUnsafeObjectKeys<T>(value: T): T {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUnsafeObjectKeys(item)) as unknown as T;
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (UNSAFE_OBJECT_KEYS.has(k)) continue;
+    clean[k] = stripUnsafeObjectKeys(v);
+  }
+  return clean as T;
+}
+

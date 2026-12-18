@@ -5,12 +5,39 @@
       "description": "User profile with display name, email, and sync timestamps",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "description": "Firebase Auth UID" },
-        "email": { "type": "string", "description": "User Google email address" },
-        "displayName": { "type": "string", "description": "User display name" },
-        "photoURL": { "type": "string", "description": "User profile photo URL" },
-        "lastSyncedAt": { "type": "string", "description": "ISO timestamp of last cloud sync" },
-        "createdAt": { "type": "string", "description": "ISO timestamp of account creation" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 320,
+          "description": "User Google email address"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "User display name"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "User profile photo URL"
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp of last cloud sync"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of account creation"
+        }
       },
       "required": ["uid", "lastSyncedAt"]
     },
@@ -19,24 +46,78 @@
       "description": "Complete JEE syllabus progress, practice sessions, mock tests, and error logs",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "description": "Firebase Auth UID" },
-        "chapters": { "type": "string", "description": "JSON serialized string of syllabus chapters progress" },
-        "practiceSessions": { "type": "string", "description": "JSON serialized string of practice sessions" },
-        "mockTests": { "type": "string", "description": "JSON serialized string of mock tests" },
-        "errorLogs": { "type": "string", "description": "JSON serialized string of error logs" },
-        "targetExamYear": { "type": "number", "description": "Target JEE exam year" },
-        "dailyGoalQuestions": { "type": "number", "description": "Daily question goal count" },
-        "activeChapterIdForStudyRoom": { "type": "string", "description": "Currently active study room chapter ID" },
-        "lastSyncedAt": { "type": "string", "description": "ISO timestamp of sync" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID"
+        },
+        "chapters": {
+          "type": "string",
+          "maxLength": 900000,
+          "description": "JSON serialized string of syllabus chapters progress"
+        },
+        "practiceSessions": {
+          "type": "string",
+          "maxLength": 500000,
+          "description": "JSON serialized string of practice sessions"
+        },
+        "mockTests": {
+          "type": "string",
+          "maxLength": 300000,
+          "description": "JSON serialized string of mock tests"
+        },
+        "errorLogs": {
+          "type": "string",
+          "maxLength": 300000,
+          "description": "JSON serialized string of error logs"
+        },
+        "targetExamYear": {
+          "type": "number",
+          "description": "Target JEE exam year (2020-2040)"
+        },
+        "dailyGoalQuestions": {
+          "type": "number",
+          "description": "Daily question goal count (1-500)"
+        },
+        "activeChapterIdForStudyRoom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Currently active study room chapter ID"
+        },
+        "lastSyncedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp of sync"
+        }
       },
-      "required": ["uid", "lastSyncedAt"]
+      "required": [
+        "uid",
+        "chapters",
+        "practiceSessions",
+        "mockTests",
+        "errorLogs",
+        "targetExamYear",
+        "dailyGoalQuestions",
+        "activeChapterIdForStudyRoom",
+        "lastSyncedAt"
+      ]
     },
     "agentConfig": {
       "title": "User Agent API Configuration",
       "description": "Private per-user configuration for their read-only AI Agent API token and sharing preferences",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
         "token": {
           "type": "string",
           "minLength": 32,
@@ -47,7 +128,7 @@
         "enabled": { "type": "boolean", "description": "Whether the external Agent API feed is active" },
         "includeNotes": { "type": "boolean", "description": "Whether lecture notes and bookmarks are included in the feed" },
         "includeErrorLogs": { "type": "boolean", "description": "Whether unresolved mistake logs are included in the feed" },
-        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO creation timestamp" },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 64, "description": "ISO creation timestamp" },
         "lastPublishedAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last feed publish" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update" }
       },
@@ -58,9 +139,15 @@
       "description": "Pre-computed non-PII JEE preparation status snapshot keyed by an unguessable capability token",
       "type": "object",
       "properties": {
-        "ownerUid": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
         "enabled": { "type": "boolean", "description": "Whether external reads are permitted" },
-        "schemaVersion": { "type": "string", "maxLength": 16, "description": "Feed payload schema version" },
+        "schemaVersion": { "type": "string", "minLength": 1, "maxLength": 16, "description": "Feed payload schema version" },
         "payloadJson": { "type": "string", "maxLength": 400000, "description": "Serialized JEE status summary JSON" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last publish" }
       },
