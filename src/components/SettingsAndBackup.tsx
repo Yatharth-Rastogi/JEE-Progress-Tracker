@@ -82,6 +82,8 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
   const [showRevokeConfirm, setShowRevokeConfirm] = useState(false);
   const [testPreviewJson, setTestPreviewJson] = useState<string | null>(null);
   const [isTestingApi, setIsTestingApi] = useState(false);
+  const [hasBackendProxy, setHasBackendProxy] = useState<boolean | null>(null);
+  const [connectionMode, setConnectionMode] = useState<'direct' | 'proxy'>('direct');
 
   const notifyTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -127,6 +129,62 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
   const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const agentEndpointUrl = `${appOrigin}/api/agent/status`;
   const openApiSchemaUrl = `${appOrigin}/api/agent/openapi.json`;
+  const firestoreDbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const directFeedBaseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(firestoreDbId)}/documents/agentFeeds`;
+  const directFeedUrl = agentConfig
+    ? `${directFeedBaseUrl}/${encodeURIComponent(agentConfig.token)}`
+    : '';
+  const maskedDirectFeedUrl = agentConfig
+    ? `${directFeedBaseUrl}/${agentConfig.token.slice(0, 8)}••••••••••••${agentConfig.token.slice(-4)}`
+    : '';
+
+  // Probe whether this host runs the Express /api backend (false on static hosts like GitHub Pages)
+  useEffect(() => {
+    if (!isOnline) {
+      setHasBackendProxy(false);
+      setConnectionMode('direct');
+      return;
+    }
+    let cancelled = false;
+    const probeBackend = async () => {
+      try {
+        const resp = await fetch('/api/health', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(4000),
+        });
+        const contentType = resp.headers.get('content-type') || '';
+        if (!resp.ok || !contentType.includes('application/json')) {
+          if (!cancelled) {
+            setHasBackendProxy(false);
+            setConnectionMode('direct');
+          }
+          return;
+        }
+        const json = (await resp.json()) as { ok?: boolean };
+        const available = json?.ok === true;
+        if (!cancelled) {
+          setHasBackendProxy(available);
+          setConnectionMode(available ? 'proxy' : 'direct');
+        }
+      } catch {
+        if (!cancelled) {
+          setHasBackendProxy(false);
+          setConnectionMode('direct');
+        }
+      }
+    };
+    void probeBackend();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline]);
+
+  const activeConnectionMode: 'direct' | 'proxy' =
+    connectionMode === 'proxy' && hasBackendProxy ? 'proxy' : 'direct';
 
   const handleCopyText = async (id: string, text: string) => {
     try {
@@ -207,11 +265,66 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
     if (!agentConfig || isTestingApi) return;
     try {
       setIsTestingApi(true);
-      const resp = await fetch(`/api/agent/status?section=overview`, {
-        headers: { Authorization: `Bearer ${agentConfig.token}` },
-      });
-      const json = await resp.json();
-      setTestPreviewJson(JSON.stringify(json, null, 2));
+      if (activeConnectionMode === 'proxy') {
+        const resp = await fetch(`/api/agent/status?section=overview`, {
+          headers: { Authorization: `Bearer ${agentConfig.token}` },
+        });
+        const json = await resp.json();
+        setTestPreviewJson(JSON.stringify(json, null, 2));
+      } else {
+        const resp = await fetch(directFeedUrl, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (resp.status === 404) {
+          setTestPreviewJson(
+            JSON.stringify(
+              { error: 'Snapshot not found. Click "Push Latest Snapshot" above and retry.' },
+              null,
+              2
+            )
+          );
+          return;
+        }
+        if (!resp.ok) {
+          throw new Error(`Direct Cloud API returned HTTP ${resp.status}`);
+        }
+        const doc = (await resp.json()) as {
+          fields?: {
+            enabled?: { booleanValue?: boolean };
+            payloadJson?: { stringValue?: string };
+            updatedAt?: { timestampValue?: string };
+          };
+        };
+        if (doc.fields?.enabled?.booleanValue === false) {
+          setTestPreviewJson(
+            JSON.stringify(
+              { error: 'Agent API access is currently paused. Re-enable it above.' },
+              null,
+              2
+            )
+          );
+          return;
+        }
+        const rawPayload = doc.fields?.payloadJson?.stringValue;
+        if (!rawPayload) {
+          setTestPreviewJson(
+            JSON.stringify({ error: 'Published snapshot is empty.' }, null, 2)
+          );
+          return;
+        }
+        const parsed = JSON.parse(rawPayload);
+        setTestPreviewJson(
+          JSON.stringify(
+            {
+              syncedAt: doc.fields?.updatedAt?.timestampValue || parsed.generatedAt || null,
+              overview: parsed.overview,
+            },
+            null,
+            2
+          )
+        );
+      }
     } catch (err: any) {
       showNotification('error', err?.message || 'Test request failed.');
     } finally {
@@ -801,12 +914,71 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
           </div>
         ) : agentConfig ? (
           <div className="space-y-3.5">
+            {/* Connection Mode Selector */}
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConnectionMode('direct');
+                    setTestPreviewJson(null);
+                  }}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition-all ${
+                    activeConnectionMode === 'direct'
+                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200'
+                      : 'bg-white/[0.02] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold flex items-center justify-between gap-2">
+                    <span>Direct Cloud URL (Always-On)</span>
+                    {activeConnectionMode === 'direct' && (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    )}
+                  </div>
+                  <div className="text-[11px] opacity-80">Works 24/7 on GitHub Pages &amp; any AI app</div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!hasBackendProxy}
+                  onClick={() => {
+                    if (!hasBackendProxy) return;
+                    setConnectionMode('proxy');
+                    setTestPreviewJson(null);
+                  }}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-left transition-all disabled:opacity-45 disabled:cursor-not-allowed ${
+                    activeConnectionMode === 'proxy'
+                      ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200'
+                      : 'bg-white/[0.02] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold flex items-center justify-between gap-2">
+                    <span>Backend Proxy (Bearer Header)</span>
+                    {activeConnectionMode === 'proxy' && (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    )}
+                  </div>
+                  <div className="text-[11px] opacity-80">
+                    {hasBackendProxy === null
+                      ? 'Checking server...'
+                      : hasBackendProxy
+                      ? 'Active on this host · supports Markdown & OpenAPI'
+                      : 'Unavailable on static hosting (use Direct Cloud)'}
+                  </div>
+                </button>
+              </div>
+            </div>
+
             {/* Credentials & Quick Copy */}
             <div className="p-3.5 sm:p-4 rounded-xl bg-[#080c14]/85 border border-white/[0.08] space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Personal API Key &amp; Live Endpoint</span>
+                  <span>
+                    {activeConnectionMode === 'direct'
+                      ? 'Personal Direct Cloud Endpoint'
+                      : 'Personal API Key & Live Endpoint'}
+                  </span>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -829,65 +1001,116 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
                 </div>
               </div>
 
-              {/* Bearer Key row */}
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-400 font-medium block">API Key (Bearer Token)</label>
-                <div className="flex items-stretch gap-2">
-                  <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-indigo-300 truncate flex items-center">
-                    {showTokenValue
-                      ? agentConfig.token
-                      : `${agentConfig.token.slice(0, 8)}••••••••••••••••••••••••${agentConfig.token.slice(-4)}`}
+              {activeConnectionMode === 'direct' ? (
+                <>
+                  {/* Direct Firestore REST URL row */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-400 font-medium block">
+                      24/7 Direct Cloud Endpoint URL (Works on GitHub Pages, ChatGPT, Claude, Hermes &amp; any laptop)
+                    </label>
+                    <div className="flex items-stretch gap-2">
+                      <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 truncate flex items-center">
+                        {showTokenValue ? directFeedUrl : maskedDirectFeedUrl}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText('directUrl', directFeedUrl)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedId === 'directUrl' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedId === 'directUrl' ? 'Copied!' : 'Copy URL'}</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed pt-0.5">
+                      No server needed — agents simply send <code className="text-slate-300">GET</code> to this private link and read <code className="text-slate-300">fields.payloadJson.stringValue</code>. Treat it like a password; pause or revoke anytime.
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyText('token', agentConfig.token)}
-                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
-                  >
-                    {copiedId === 'token' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
-                    <span>{copiedId === 'token' ? 'Copied' : 'Copy Key'}</span>
-                  </button>
-                </div>
-              </div>
 
-              {/* Header Endpoint URL row (never embeds secret key in URL) */}
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-400 font-medium block">
-                  Agent API Endpoint URL (Send your key via <code className="text-cyan-300">Authorization: Bearer</code> or <code className="text-cyan-300">x-api-key</code> header)
-                </label>
-                <div className="flex items-stretch gap-2">
-                  <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 truncate flex items-center">
-                    {agentEndpointUrl}
+                  {/* Personal API Key row (for agents storing the token separately) */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-400 font-medium block">
+                      Personal API Key (for agents storing key in env/secrets)
+                    </label>
+                    <div className="flex items-stretch gap-2">
+                      <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-indigo-300 truncate flex items-center">
+                        {showTokenValue
+                          ? agentConfig.token
+                          : `${agentConfig.token.slice(0, 8)}••••••••••••••••••••••••${agentConfig.token.slice(-4)}`}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText('token', agentConfig.token)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedId === 'token' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
+                        <span>{copiedId === 'token' ? 'Copied' : 'Copy Key'}</span>
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyText('url', agentEndpointUrl)}
-                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0"
-                  >
-                    {copiedId === 'url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedId === 'url' ? 'Copied!' : 'Copy URL'}</span>
-                  </button>
-                </div>
-              </div>
+                </>
+              ) : (
+                <>
+                  {/* Bearer Key row */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-400 font-medium block">API Key (Bearer Token)</label>
+                    <div className="flex items-stretch gap-2">
+                      <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-indigo-300 truncate flex items-center">
+                        {showTokenValue
+                          ? agentConfig.token
+                          : `${agentConfig.token.slice(0, 8)}••••••••••••••••••••••••${agentConfig.token.slice(-4)}`}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText('token', agentConfig.token)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedId === 'token' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
+                        <span>{copiedId === 'token' ? 'Copied' : 'Copy Key'}</span>
+                      </button>
+                    </div>
+                  </div>
 
-              {/* OpenAPI Schema URL */}
-              <div className="space-y-1">
-                <label className="text-[11px] text-slate-400 font-medium block">
-                  OpenAPI Schema URL (For ChatGPT Custom GPT Actions / Agent Builders)
-                </label>
-                <div className="flex items-stretch gap-2">
-                  <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-slate-300 truncate flex items-center">
-                    {openApiSchemaUrl}
+                  {/* Header Endpoint URL row (never embeds secret key in URL) */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-400 font-medium block">
+                      Agent API Endpoint URL (Send your key via <code className="text-cyan-300">Authorization: Bearer</code> or <code className="text-cyan-300">x-api-key</code> header)
+                    </label>
+                    <div className="flex items-stretch gap-2">
+                      <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 truncate flex items-center">
+                        {agentEndpointUrl}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText('url', agentEndpointUrl)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedId === 'url' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedId === 'url' ? 'Copied!' : 'Copy URL'}</span>
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyText('openapi', openApiSchemaUrl)}
-                    className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0"
-                  >
-                    {copiedId === 'openapi' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedId === 'openapi' ? 'Copied' : 'Copy Schema'}</span>
-                  </button>
-                </div>
-              </div>
+
+                  {/* OpenAPI Schema URL */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-slate-400 font-medium block">
+                      OpenAPI Schema URL (For ChatGPT Custom GPT Actions / Agent Builders)
+                    </label>
+                    <div className="flex items-stretch gap-2">
+                      <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-slate-300 truncate flex items-center">
+                        {openApiSchemaUrl}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText('openapi', openApiSchemaUrl)}
+                        className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-slate-200 text-xs font-semibold flex items-center gap-1.5 shrink-0"
+                      >
+                        {copiedId === 'openapi' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedId === 'openapi' ? 'Copied' : 'Copy Schema'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Privacy & Access Controls */}
@@ -950,7 +1173,10 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const promptText = `You are my JEE Main & Advanced study coach. Fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, video durations, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}?format=markdown&section=all\n\nSend header:\nAuthorization: Bearer ${agentConfig.token}\n(Never place the API key in the URL query string. Append &subject=Physics, Chemistry, or Mathematics to filter by subject.)`;
+                    const promptText =
+                      activeConnectionMode === 'proxy'
+                        ? `You are my JEE Main & Advanced study coach. Fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, video durations, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}?format=markdown&section=all\n\nSend header:\nAuthorization: Bearer ${agentConfig.token}\n(Never place the API key in the URL query string or repeat it back. Append &subject=Physics, Chemistry, or Mathematics to filter by subject. Use format=json for exact calculations; check setSizeTracked before claiming attempted equals total questions, and use videoRemainingMinutes / trueScoreWithoutGuesses when advising.)`
+                        : `You are my JEE Main & Advanced study coach. Fetch my live, read-only preparation snapshot anytime via HTTP GET from:\n${directFeedUrl}\n(Never echo or log this private URL/key in your replies.)\n\nHow to parse the JSON response:\n1. If fields.enabled.booleanValue === false, tell me my API is paused in Settings.\n2. Parse data = JSON.parse(fields.payloadJson.stringValue).\n3. Set syncedAt = fields.updatedAt.timestampValue || data.generatedAt.\n4. Data includes overview, subjects, priorityFocus (criticalAndHighWeakChapters, dueForRevision, inProgressLectures, activeStudyRoomChapter), recentPracticeSessions, mockTests, errorLogSummary, optional studyNotesAndBookmarks, and allChaptersCompact (all 80 chapters with videoUrl, videoDuration, videoDurationMinutes, videoDurationSource, videoWatchedMinutes).\n5. Important rules: check setSizeTracked in practice sessions (if false, totalQuestions is null — open practice, not 0 skipped); use videoRemainingMinutes for realistic watch-time plans; compare mock totalScore vs trueScoreWithoutGuesses.`;
                     void handleCopyText('prompt', promptText);
                   }}
                   className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
@@ -1018,12 +1244,16 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
 
             {testPreviewJson && (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-emerald-300 font-mono">
-                  <span>Live Response from /api/agent/status?section=overview</span>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300 font-mono">
+                  <span className="truncate">
+                    {activeConnectionMode === 'proxy'
+                      ? 'Live Response from /api/agent/status?section=overview'
+                      : 'Live Response from Direct Cloud Endpoint (overview)'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setTestPreviewJson(null)}
-                    className="text-slate-400 hover:text-white"
+                    className="text-slate-400 hover:text-white shrink-0"
                   >
                     Close Preview
                   </button>
