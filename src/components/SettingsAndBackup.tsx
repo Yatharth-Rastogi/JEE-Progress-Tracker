@@ -132,12 +132,10 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
   const firestoreDbId = firebaseConfig.firestoreDatabaseId || '(default)';
   const directFeedBaseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
     firebaseConfig.projectId
-  )}/databases/${encodeURIComponent(firestoreDbId)}/documents/agentFeeds`;
+  )}/databases/${firestoreDbId === '(default)' ? '(default)' : encodeURIComponent(firestoreDbId)}/documents/agentFeeds`;
+  const directFeedTemplateUrl = `${directFeedBaseUrl}/API_KEY_HERE`;
   const directFeedUrl = agentConfig
     ? `${directFeedBaseUrl}/${encodeURIComponent(agentConfig.token)}`
-    : '';
-  const maskedDirectFeedUrl = agentConfig
-    ? `${directFeedBaseUrl}/${agentConfig.token.slice(0, 8)}••••••••••••${agentConfig.token.slice(-4)}`
     : '';
 
   // Probe whether this host runs the Express /api backend (false on static hosts like GitHub Pages)
@@ -1003,18 +1001,18 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
 
               {activeConnectionMode === 'direct' ? (
                 <>
-                  {/* Direct Firestore REST URL row */}
+                  {/* Direct Firestore REST URL template row (never embeds secret key) */}
                   <div className="space-y-1">
                     <label className="text-[11px] text-slate-400 font-medium block">
-                      24/7 Direct Cloud Endpoint URL (Works on GitHub Pages, ChatGPT, Claude, Hermes &amp; any laptop)
+                      24/7 Direct Cloud Endpoint URL (Replace <code className="text-cyan-300">API_KEY_HERE</code> with your key)
                     </label>
                     <div className="flex items-stretch gap-2">
                       <div className="flex-1 min-w-0 bg-slate-950 border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-cyan-300 truncate flex items-center">
-                        {showTokenValue ? directFeedUrl : maskedDirectFeedUrl}
+                        {directFeedTemplateUrl}
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleCopyText('directUrl', directFeedUrl)}
+                        onClick={() => handleCopyText('directUrl', directFeedTemplateUrl)}
                         className="min-h-[44px] sm:min-h-0 px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold flex items-center gap-1.5 shrink-0"
                       >
                         {copiedId === 'directUrl' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -1022,7 +1020,7 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-500 leading-relaxed pt-0.5">
-                      No server needed — agents simply send <code className="text-slate-300">GET</code> to this private link and read <code className="text-slate-300">fields.payloadJson.stringValue</code>. Treat it like a password; pause or revoke anytime.
+                      Safe to paste anywhere — no API key is included here. Save your key from below in your agent&apos;s secrets and replace <code className="text-slate-300">API_KEY_HERE</code>. Works 24/7 even on GitHub Pages (no server needed).
                     </p>
                   </div>
 
@@ -1175,8 +1173,8 @@ export const SettingsAndBackup: React.FC<SettingsAndBackupProps> = ({
                   onClick={() => {
                     const promptText =
                       activeConnectionMode === 'proxy'
-                        ? `You are my JEE Main & Advanced study coach. Fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, video durations, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}?format=markdown&section=all\n\nSend header:\nAuthorization: Bearer ${agentConfig.token}\n(Never place the API key in the URL query string or repeat it back. Append &subject=Physics, Chemistry, or Mathematics to filter by subject. Use format=json for exact calculations; check setSizeTracked before claiming attempted equals total questions, and use videoRemainingMinutes / trueScoreWithoutGuesses when advising.)`
-                        : `You are my JEE Main & Advanced study coach. Fetch my live, read-only preparation snapshot anytime via HTTP GET from:\n${directFeedUrl}\n(Never echo or log this private URL/key in your replies.)\n\nHow to parse the JSON response:\n1. If fields.enabled.booleanValue === false, tell me my API is paused in Settings.\n2. Parse data = JSON.parse(fields.payloadJson.stringValue).\n3. Set syncedAt = fields.updatedAt.timestampValue || data.generatedAt.\n4. Data includes overview, subjects, priorityFocus (criticalAndHighWeakChapters, dueForRevision, inProgressLectures, activeStudyRoomChapter), recentPracticeSessions, mockTests, errorLogSummary, optional studyNotesAndBookmarks, and allChaptersCompact (all 80 chapters with videoUrl, videoDuration, videoDurationMinutes, videoDurationSource, videoWatchedMinutes).\n5. Important rules: check setSizeTracked in practice sessions (if false, totalQuestions is null — open practice, not 0 skipped); use videoRemainingMinutes for realistic watch-time plans; compare mock totalScore vs trueScoreWithoutGuesses.`;
+                        ? `You are my JEE Main & Advanced study coach. Fetch my live preparation status (chapters, weak topics, revision backlog, mock scores, video durations, and daily goal progress) via HTTP GET from:\n${agentEndpointUrl}?format=markdown&section=all\n\nSend header:\nAuthorization: Bearer API_KEY_HERE\n(Replace API_KEY_HERE with the key I store in your environment/secrets — never place it in the URL query string or repeat it back. Append &subject=Physics, Chemistry, or Mathematics to filter by subject. Use format=json for exact calculations; check setSizeTracked before claiming attempted equals total questions, and use videoRemainingMinutes / trueScoreWithoutGuesses when advising.)`
+                        : `You are my JEE Main & Advanced study coach. Fetch my live, read-only preparation snapshot anytime via HTTP GET from:\n${directFeedTemplateUrl}\n(Replace API_KEY_HERE with the key I store in your environment/secrets. Never echo, log, or reveal the filled URL or key in your replies.)\n\nHow to parse the JSON response:\n1. If fields.enabled.booleanValue === false, tell me my API is paused in Settings.\n2. Parse data = JSON.parse(fields.payloadJson.stringValue).\n3. Set syncedAt = fields.updatedAt.timestampValue || data.generatedAt.\n4. Data includes overview, subjects, priorityFocus (criticalAndHighWeakChapters, dueForRevision, inProgressLectures, activeStudyRoomChapter), recentPracticeSessions, mockTests, errorLogSummary, optional studyNotesAndBookmarks, and allChaptersCompact (all 80 chapters with videoUrl, videoDuration, videoDurationMinutes, videoDurationSource, videoWatchedMinutes).\n5. Important rules: check setSizeTracked in practice sessions (if false, totalQuestions is null — open practice, not 0 skipped); use videoRemainingMinutes for realistic watch-time plans; compare mock totalScore vs trueScoreWithoutGuesses.`;
                     void handleCopyText('prompt', promptText);
                   }}
                   className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
